@@ -1,0 +1,116 @@
+paths:
+  data_raw: data/raw
+  data_merged: data/merged
+  data_splits: data/splits
+  data_stub: data/stub
+  dashcam_videos: data/dashcam/videos
+  gps_logs: data/dashcam/gps_logs
+  runs: runs
+  outputs: outputs
+
+dataset:
+  roboflow_workspace_uag: uag-da43f
+  roboflow_project_uag: road-damage-tmjyb
+  roboflow_version_uag: 4
+  roboflow_workspace_mithun: mithunjayakumar
+  roboflow_project_mithun: road-damage-yeyxs
+  roboflow_version_mithun: 1
+  roboflow_workspace_finder: personal-workspace-yfzt2
+  roboflow_project_finder: road-damage-finder
+  roboflow_version_finder: 1
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  random_seed: 42
+
+classes:
+  0: D00
+  1: D01
+  2: D0w0
+  3: D10
+  4: D11
+  5: D20
+  6: D40
+  7: D43
+  8: D44
+  9: D50
+
+preprocessing:
+  input_size: 640
+  frame_sample_fps: 5
+  laplacian_threshold: 100
+  imagenet_mean: [0.485, 0.456, 0.406]
+  imagenet_std: [0.229, 0.224, 0.225]
+
+augmentation:
+  horizontal_flip_prob: 0.5
+  rotation_limit: 15
+  brightness_limit: 0.3
+  contrast_limit: 0.3
+  mosaic_prob: 0.5
+  random_crop_scale: [0.5, 1.0]
+
+yolov11:
+  model_variant: yolo11m-seg
+  pretrained: true
+  epochs: 50
+  batch_size: 16
+  imgsz: 640
+  lr0: 0.01
+  lrf: 0.01
+  optimizer: AdamW
+  cos_lr: true
+  warmup_epochs: 3
+  patience: 10
+  iou_threshold: 0.5
+  conf_threshold: 0.25
+  workers: 8
+  device: 0
+
+maskrcnn:
+  backend: mmdetection
+  backbone: resnet50
+  pretrained: true
+  phase1_epochs: 5
+  phase1_lr: 0.001
+  phase2_epochs: 20
+  phase2_lr: 0.001
+  momentum: 0.9
+  weight_decay: 0.0001
+  batch_size: 4
+  roi_heads_batch: 512
+  nms_threshold: 0.5
+  score_threshold: 0.05
+  workers: 4
+  device: 0
+
+geotagging:
+  cluster_radius_m: 10
+  severity_low_threshold: 0.33
+  severity_high_threshold: 0.66
+
+evaluation:
+  mask_iou_match_threshold: 0.50
+  model_selection_delta_ap50: 0.05
+  model_selection_min_fps: 30
+
+traditional_cv:
+  gaussian_kernel: 5
+  otsu_fallback_block_size: 51
+  canny_low_ratio: 0.33
+  canny_high_ratio: 0.66
+  morph_kernel: 3
+  min_crack_aspect_ratio: 3.0
+  max_crack_area: 5000
+  min_pothole_area: 2000
+  max_pothole_aspect_ratio: 2.0
+
+api:
+  host: 0.0.0.0
+  port: 8000
+  max_upload_size_mb: 500
+
+dashboard:
+  api_base_url: http://localhost:8000
+  default_map_center: [3.1390, 101.6869]
+  default_zoom: 13
