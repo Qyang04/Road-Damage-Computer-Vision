@@ -1,0 +1,48 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Data, model weights, and generated outputs
+data/raw/**
+data/merged/**
+data/splits/**
+data/dashcam/videos/**
+data/dashcam/gps_logs/**
+runs/**
+outputs/**
+*.pt
+*.pth
+*.onnx
+
+# Keep directory placeholders
+!data/**/
+!data/**/.gitkeep
+!runs/**/
+!runs/**/.gitkeep
+!outputs/**/
+!outputs/**/.gitkeep
+
+# Frontend
+dashboard/node_modules/
+dashboard/dist/
+
+# Notebooks
+.ipynb_checkpoints/
