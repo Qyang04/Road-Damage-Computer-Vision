@@ -1,0 +1,7 @@
+{
+  "name": "road-damage-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "React and Leaflet dashboard scaffold for road damage detections"
+}
