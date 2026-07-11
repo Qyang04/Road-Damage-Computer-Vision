@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-
 import pytest
 import yaml
 
@@ -14,9 +13,7 @@ from src.data.coco_to_yolo import (
     prepare_yolo_stub_dataset,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
-
 
 def test_coco_to_yolo_seg_writes_stub_labels_with_normalised_polygons(
     tmp_path: Path,
@@ -64,7 +61,6 @@ def test_coco_to_yolo_seg_writes_stub_labels_with_normalised_polygons(
             assert len(parts[1:]) % 2 == 0
             assert all(0.0 <= float(value) <= 1.0 for value in parts[1:])
 
-
 def test_generate_dataset_yaml_writes_ultralytics_dataset_contract(
     tmp_path: Path,
 ) -> None:
@@ -95,7 +91,6 @@ def test_generate_dataset_yaml_writes_ultralytics_dataset_contract(
         "names": class_names,
     }
 
-
 def test_coco_to_yolo_seg_rejects_invalid_polygon_shape(tmp_path: Path) -> None:
     coco_json_path = tmp_path / "bad_instances.json"
     coco_json_path.write_text(
@@ -119,7 +114,6 @@ def test_coco_to_yolo_seg_rejects_invalid_polygon_shape(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="even number"):
         coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
-
 
 def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
     tmp_path: Path,

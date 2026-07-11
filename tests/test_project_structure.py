@@ -3,12 +3,9 @@
 import csv
 import json
 from pathlib import Path
-
 import numpy as np
 import yaml
-
 from src.pipeline.schemas import DetectionResult
-
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_GPS_COLUMNS = {
@@ -18,7 +15,6 @@ REQUIRED_GPS_COLUMNS = {
     "altitude_m",
     "speed_kmh",
 }
-
 
 def test_required_top_level_files_exist() -> None:
     required = {
@@ -30,7 +26,6 @@ def test_required_top_level_files_exist() -> None:
     }
 
     assert all((ROOT / path).is_file() for path in required)
-
 
 def test_day_zero_contract_files_exist() -> None:
     required = {
@@ -44,7 +39,6 @@ def test_day_zero_contract_files_exist() -> None:
 
     assert all((ROOT / path).is_file() for path in required)
 
-
 def test_dataset_split_ratios_total_one() -> None:
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
@@ -54,7 +48,6 @@ def test_dataset_split_ratios_total_one() -> None:
 
     assert total == 1.0
     assert dataset["random_seed"] == 42
-
 
 def test_config_has_day_zero_stub_and_evaluation_keys() -> None:
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
@@ -68,13 +61,11 @@ def test_config_has_day_zero_stub_and_evaluation_keys() -> None:
     assert config["maskrcnn"]["phase1_epochs"] == 5
     assert config["maskrcnn"]["phase2_epochs"] == 20
 
-
 def test_unified_class_mapping_has_ten_classes() -> None:
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
 
     assert len(config["classes"]) == 10
-
 
 def test_detection_result_contract_shape() -> None:
     mask = np.zeros((640, 640), dtype=np.uint8)
@@ -96,7 +87,6 @@ def test_detection_result_contract_shape() -> None:
     assert detection.mask.shape == (640, 640)
     assert detection.severity == {}
 
-
 def test_stub_dataset_has_twenty_images_and_all_classes() -> None:
     stub_dir = ROOT / "data" / "stub"
     images_dir = stub_dir / "images"
@@ -114,7 +104,6 @@ def test_stub_dataset_has_twenty_images_and_all_classes() -> None:
     assert category_ids == set(range(10))
     assert annotation_class_ids == set(range(10))
 
-
 def test_stub_gps_has_required_columns() -> None:
     with (ROOT / "data" / "stub_gps" / "drive_stub.csv").open(
         encoding="utf-8", newline=""
@@ -124,7 +113,6 @@ def test_stub_gps_has_required_columns() -> None:
 
     assert set(reader.fieldnames or []) == REQUIRED_GPS_COLUMNS
     assert len(rows) > 0
-
 
 def test_sample_geojson_matches_day_zero_contract() -> None:
     with (ROOT / "data" / "stub" / "sample_output.geojson").open(
