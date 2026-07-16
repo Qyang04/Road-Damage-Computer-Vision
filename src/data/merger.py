@@ -23,12 +23,17 @@ CLASS_NAME_TO_ID = {
     "D20": 5, "D40": 6, "D43": 7, "D44": 8, "D50": 9,
 }
 
-# Common aliases seen across the three Roboflow taxonomies; extend as the
-# real category names are discovered after download.
+# Aliases across the three Roboflow taxonomies (keys are lowercased before
+# lookup). UAG uses plain-English names; "s" is an unlabeled junk class we
+# deliberately skip. Extend as further names are discovered after download.
 CLASS_NAME_ALIASES = {
-    "D0W0": "D0w0",
-    "d00": "D00", "d01": "D01", "d0w0": "D0w0", "d10": "D10", "d11": "D11",
-    "d20": "D20", "d40": "D40", "d43": "D43", "d44": "D44", "d50": "D50",
+    "d0w0": "D0w0",
+    # UAG (road-damage-tmjyb) plain-English taxonomy:
+    "longitudinal cracking": "D00",
+    "lateral cracking": "D10",       # lateral == transverse
+    "alligator cracking": "D20",
+    "pothole": "D40",
+    "potholes": "D40",
 }
 
 
@@ -36,7 +41,10 @@ def normalise_class_name(name: str) -> str | None:
     """Map a source category name onto the unified taxonomy, or None."""
     if name in CLASS_NAME_TO_ID:
         return name
-    return CLASS_NAME_ALIASES.get(name)
+    lowered = name.strip().lower()
+    if lowered.upper() in CLASS_NAME_TO_ID:
+        return lowered.upper()
+    return CLASS_NAME_ALIASES.get(lowered)
 
 
 def find_annotation_files(raw_dir: str | Path) -> list[Path]:
@@ -96,12 +104,16 @@ def merge_datasets(
 
         # Map this dataset's local category id -> unified id, by NAME.
         local_cat_map: dict[int, int] = {}
+        mapping_log = []
         for cat in coco["categories"]:
             unified = normalise_class_name(cat["name"])
             if unified is not None:
                 local_cat_map[cat["id"]] = CLASS_NAME_TO_ID[unified]
+                mapping_log.append(f"'{cat['name']}' -> {unified}")
             else:
                 unmapped_categories.add(cat["name"])
+                mapping_log.append(f"'{cat['name']}' -> SKIPPED")
+        print(f"[i] {coco_path.parent.name}: categories {{{', '.join(mapping_log)}}}")
 
         local_img_id_map: dict[int, int] = {}
         for img in coco["images"]:
