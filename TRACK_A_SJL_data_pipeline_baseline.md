@@ -7,11 +7,25 @@
 
 ---
 
-## ✅ Implementation status (updated 2026-07-16)
+## ✅ Implementation status (updated 2026-07-16 — COMPLETE, CP1 reached)
 
-All Track A code is implemented and unit-tested (67/67 project tests pass locally,
-including the 14 Track A tests). What remains is **running** the pipeline on real
-data: download → merge → split → CP1.
+All Track A code is implemented, unit-tested (67/67 project tests green), and the
+pipeline has been **run to completion on the HPC**. Final dataset:
+
+- **Raw**: 20,859 images (uag v2 non-augmented 3,321 · mithun 7,655 · finder 9,883)
+- **Merged**: 13,353 unique images, 16,095 annotations (7,506 near-duplicates removed
+  at phash Hamming ≤ 5 — threshold chosen by visual review of removed pairs; the
+  spec's ≤ 10 wrongly merged distinct scenes)
+- **Splits**: train 9,347 / val 2,003 / test 2,003 (exactly 70/15/15, no leakage,
+  no disk/JSON mismatches)
+- **Class notes for the report**: D0w0 has 1 instance in the entire corpus (results
+  cover 9 populated classes); D00+D40 dominate (~60%); D01/D11/D43/D50 are rare
+  (16–112 train instances). UAG's plain-English labels were mapped by alias
+  (pothole→D40, alligator→D20, lateral→D10, longitudinal→D00; junk class 's' and
+  Roboflow placeholder groups skipped).
+- **A5 baseline recorded**: traditional CV mAP@0.5 ≈ 0.00 on the real test split
+  (`outputs/reports/baseline_metrics.json`) — confirms the report's problem
+  statement that classical CV fails on this task.
 
 | Step | File(s) | Status |
 |---|---|---|
@@ -427,9 +441,9 @@ def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
 
 ## Track A summary checklist
 
-- [ ] A1: 3 raw datasets downloaded, counts verified *(code ready — needs `ROBOFLOW_API_KEY` + run)*
-- [x] A2: merger implemented, dedup + class-ID normalisation verified by `test_merger.py` *(run on real data pending A1)*
-- [x] A3: splitter implemented, no-leakage + ±5% class balance verified by `test_splitter.py` *(run on real data pending A2)*
-- [x] A4: preprocessing + augmentation implemented and tested (`test_preprocessor.py`)
-- [x] A5: baseline CV implemented and tested (`test_traditional_cv.py`); `evaluate_baseline()` ready to record mAP on the real test split
-- [ ] **CP1 trigger**: update `config.yaml → paths.data_splits` to real path, notify Tracks B and C
+- [x] A1: 3 raw datasets downloaded, counts verified (20,859 images)
+- [x] A2: merged COCO JSON, dedup verified (Hamming ≤ 5, visually reviewed), class IDs normalised
+- [x] A3: 70/15/15 split, no leakage, stratified class balance
+- [x] A4: preprocessing + augmentation tested
+- [x] A5: baseline CV evaluated on real test split — mAP@0.5 ≈ 0.00, recorded in `outputs/reports/baseline_metrics.json`
+- [x] **CP1 trigger**: `config.yaml → paths.data_splits` = `data/splits` (already correct) — notify Tracks B and C
