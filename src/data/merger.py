@@ -87,6 +87,10 @@ def merge_datasets(
     ann_id_counter = 0
     n_duplicates = 0
     unmapped_categories: set[str] = set()
+    # Audit trail: one row per dropped duplicate, so the dedup rate can be
+    # reviewed (scripts/inspect_duplicates.py) instead of trusted blindly.
+    dedup_log: list[dict] = []
+    kept_source: dict[int, str] = {}  # retained image_id -> source path
 
     (output_dir / "images").mkdir(parents=True, exist_ok=True)
 
@@ -126,19 +130,28 @@ def merge_datasets(
             phash_str = str(phash)
 
             duplicate_of = None
+            duplicate_dist = None
             for existing_hash, existing_id in seen_hashes.items():
                 dist = phash - imagehash.hex_to_hash(existing_hash)
                 if dist <= hamming_threshold:
                     duplicate_of = existing_id
+                    duplicate_dist = dist
                     break
 
             if duplicate_of is not None:
                 n_duplicates += 1
+                dedup_log.append({
+                    "dropped_path": str(img_path),
+                    "kept_image_id": duplicate_of,
+                    "kept_path": kept_source[duplicate_of],
+                    "hamming_distance": duplicate_dist,
+                })
                 continue  # drop image AND its annotations
 
             new_id = image_id_counter
             image_id_counter += 1
             seen_hashes[phash_str] = new_id
+            kept_source[new_id] = str(img_path)
             local_img_id_map[img["id"]] = new_id
 
             new_filename = f"img_{new_id:06d}{img_path.suffix.lower()}"
@@ -181,6 +194,16 @@ def merge_datasets(
     with (output_dir / "annotations" / "instances.json").open("w", encoding="utf-8") as f:
         json.dump(merged, f)
 
+    if dedup_log:
+        import csv
+
+        log_path = output_dir / "dedup_log.csv"
+        with log_path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(dedup_log[0].keys()))
+            writer.writeheader()
+            writer.writerows(dedup_log)
+        print(f"[i] Dedup audit log ({len(dedup_log)} rows) -> {log_path}")
+
     if unmapped_categories:
         print(f"[!] Skipped categories not in the 10-class taxonomy: {sorted(unmapped_categories)}")
     print(
@@ -192,9 +215,22 @@ def merge_datasets(
 
 
 if __name__ == "__main__":
+    import argparse
+
     import yaml
+
+    parser = argparse.ArgumentParser(description="Merge + dedup raw datasets")
+    parser.add_argument(
+        "--threshold", type=int, default=10,
+        help="phash Hamming distance at or below which images count as "
+             "duplicates (default 10; lower = stricter, fewer removals)",
+    )
+    args = parser.parse_args()
 
     with open("config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    merge_datasets(cfg["paths"]["data_raw"], cfg["paths"]["data_merged"])
+    merge_datasets(
+        cfg["paths"]["data_raw"], cfg["paths"]["data_merged"],
+        hamming_threshold=args.threshold,
+    )
