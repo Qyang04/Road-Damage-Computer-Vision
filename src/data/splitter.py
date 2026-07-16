@@ -16,9 +16,12 @@ from pathlib import Path
 
 from sklearn.model_selection import StratifiedShuffleSplit
 
-# StratifiedShuffleSplit needs >= 2 members per stratum per split; images
-# whose dominant class is rarer than this are pooled into one stratum.
-MIN_STRATUM_SIZE = 4
+# StratifiedShuffleSplit needs >= 2 members per stratum in BOTH of the two
+# chained splits: a stratum of 7 leaves >= 2 members in the 30% remainder,
+# which the val/test split can still halve. Images whose dominant class is
+# rarer than this are pooled into one stratum (or folded into the largest
+# stratum if even the pool is too small).
+MIN_STRATUM_SIZE = 7
 
 
 def get_dominant_class(annotations_for_image: list[dict]) -> int:
@@ -60,6 +63,15 @@ def split_dataset(
         c if stratum_counts[c] >= MIN_STRATUM_SIZE else -999
         for c in dominant_classes
     ]
+    pooled_counts = Counter(strata)
+    if 0 < pooled_counts.get(-999, 0) < MIN_STRATUM_SIZE:
+        # Even the pooled rare bucket is too small to survive both chained
+        # splits (e.g. a single image of an otherwise-absent class) — fold
+        # it into the largest stratum rather than crash.
+        largest = max(
+            (s for s in pooled_counts if s != -999), key=pooled_counts.get
+        )
+        strata = [largest if s == -999 else s for s in strata]
 
     sss1 = StratifiedShuffleSplit(
         n_splits=1, test_size=(val_ratio + test_ratio), random_state=seed
