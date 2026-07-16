@@ -1,0 +1,191 @@
+# Track B — Lui Qiu Yang: YOLOv11-seg (Train + Predict)
+
+> **Depends on**: Day 0 contract only (`DetectionResult` shape + `data/stub/`).
+> **Never blocked on Track A, C, or D.** B1–B3 run entirely against the stub dataset.
+> B4 (real training) kicks off the moment Track A hits CP1, as a background job —
+> you don't sit and wait for it, you move to float work or B5 tooling while it runs.
+
+---
+
+## B1 — COCO → YOLO-seg Conversion + dataset.yaml
+
+Build and test this against **`data/stub/instances.json`** first.
+
+**File**: `src/data/coco_to_yolo.py`
+
+```python
+"""
+Converts COCO JSON polygon annotations into YOLO segmentation .txt format,
+and generates the dataset.yaml Ultralytics needs.
+
+YOLO segmentation label format (one .txt per image):
+  <class_id> <x1_norm> <y1_norm> <x2_norm> <y2_norm> ...
+  coordinates normalised to [0, 1] by image width/height, one line per instance
+"""
+import json
+import yaml
+from pathlib import Path
+
+def coco_to_yolo_seg(coco_json_path: str, labels_out_dir: str):
+    with open(coco_json_path) as f:
+        coco = json.load(f)
+
+    images_by_id = {img["id"]: img for img in coco["images"]}
+    anns_by_image = {}
+    for ann in coco["annotations"]:
+        anns_by_image.setdefault(ann["image_id"], []).append(ann)
+
+    Path(labels_out_dir).mkdir(parents=True, exist_ok=True)
+
+    for img_id, img in images_by_id.items():
+        w, h = img["width"], img["height"]
+        lines = []
+        for ann in anns_by_image.get(img_id, []):
+            cls_id = ann["category_id"]
+            for polygon in ann["segmentation"]:
+                norm_coords = []
+                for i in range(0, len(polygon), 2):
+                    norm_coords.extend([f"{polygon[i] / w:.6f}", f"{polygon[i+1] / h:.6f}"])
+                lines.append(f"{cls_id} " + " ".join(norm_coords))
+
+        label_filename = Path(img["file_name"]).stem + ".txt"
+        with open(Path(labels_out_dir) / label_filename, "w") as f:
+            f.write("\n".join(lines))
+
+    print(f"[✓] Converted {len(images_by_id)} images to YOLO-seg label format")
+
+def generate_dataset_yaml(splits_dir: str, class_names: list, output_path: str):
+    yaml_content = {
+        "path": str(Path(splits_dir).resolve()),
+        "train": "train/images",
+        "val":   "val/images",
+        "test":  "test/images",
+        "nc": len(class_names),
+        "names": class_names,
+    }
+    with open(output_path, "w") as f:
+        yaml.dump(yaml_content, f, default_flow_style=False)
+    print(f"[✓] Wrote dataset.yaml → {output_path}")
+```
+
+**Stub test:** point `coco_to_yolo_seg` at `data/stub/instances.json`, confirm 20 `.txt` label files are produced with correctly normalised coordinates (spot-check one by hand).
+
+---
+
+## B2 — Training (stub plumbing run, then real run at CP1)
+
+**File**: `src/models/yolov11/trainer.py`
+
+```python
+from ultralytics import YOLO
+
+def train(config: dict, dataset_yaml_path: str = "data/splits/dataset.yaml"):
+    yolo_cfg = config["yolov11"]
+    model = YOLO(f"{yolo_cfg['model_variant']}.pt")   # downloads COCO pretrained weights
+
+    results = model.train(
+        data   = dataset_yaml_path,
+        epochs = yolo_cfg["epochs"],
+        imgsz  = yolo_cfg["imgsz"],
+        batch  = yolo_cfg["batch_size"],
+        lr0    = yolo_cfg["lr0"],
+        lrf    = yolo_cfg["lrf"],
+        optimizer = yolo_cfg["optimizer"],
+        cos_lr = yolo_cfg["cos_lr"],
+        warmup_epochs = yolo_cfg["warmup_epochs"],
+        patience = yolo_cfg["patience"],
+        iou    = yolo_cfg["iou_threshold"],
+        device = yolo_cfg["device"],
+        project = "runs/yolov11",
+        name   = "road_damage_seg",
+        save   = True,
+        plots  = True,
+        task   = "segment",
+    )
+    return results
+```
+
+**Step B2a — stub plumbing run:** point `dataset_yaml_path` at a `dataset.yaml` generated from the stub (via B1). Run 2–3 epochs only — this **will not converge on 20 images**, that's expected and fine. The goal is proving the training loop starts, logs, and checkpoints without crashing, before real data exists.
+
+**Step B4 — real run (triggered at CP1):** once Track A publishes `config.yaml → paths.data_splits`, regenerate `dataset.yaml` against the real split and run the full 50-epoch config. This is a long background job — kick it off and move to B5/float work rather than waiting on it synchronously.
+
+**Training output:** `runs/yolov11/road_damage_seg/weights/best.pt`
+
+---
+
+## B3 — Predictor (must match the Day-0 `DetectionResult` contract exactly)
+
+**File**: `src/models/yolov11/predictor.py`
+
+```python
+from ultralytics import YOLO
+import numpy as np
+from src.pipeline.schemas import DetectionResult
+
+class YOLOv11Predictor:
+    def __init__(self, weights_path: str, config: dict):
+        self.model = YOLO(weights_path)
+        self.conf  = config["yolov11"]["conf_threshold"]
+        self.iou   = config["yolov11"]["iou_threshold"]
+        self.class_names = list(config["classes"].values())
+
+    def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
+        results = self.model.predict(
+            source=frame_bgr, conf=self.conf, iou=self.iou, task="segment", verbose=False,
+        )[0]
+
+        detections = []
+        if results.masks is None:
+            return detections
+
+        for box, mask, cls_id, conf in zip(
+            results.boxes.xyxy.cpu().numpy(),
+            results.masks.data.cpu().numpy(),
+            results.boxes.cls.cpu().numpy().astype(int),
+            results.boxes.conf.cpu().numpy(),
+        ):
+            x1, y1, x2, y2 = box
+            mask_binary = (mask > 0.5).astype(np.uint8)
+            mask_area = int(mask_binary.sum())
+            detections.append(DetectionResult(
+                bbox=(float(x1), float(y1), float(x2), float(y2)),
+                class_id=int(cls_id),
+                class_name=self.class_names[cls_id] if cls_id < len(self.class_names) else "unknown",
+                confidence=float(conf),
+                mask_area=mask_area,
+                mask=mask_binary,
+                severity={},   # left empty — Track D's severity.py fills this downstream
+            ))
+        return detections
+```
+
+**Note the contract discipline:** `severity={}` is intentional — this predictor's only job is detection, not scoring. Track D's harness and pipeline fill severity in afterward. This is exactly what lets Track D build against a fabricated `DetectionResult` today and swap in this real predictor later without changing anything downstream.
+
+---
+
+## B5 — Post-training validation
+
+Once B4's real weights exist:
+1. Run `predictor.predict_frame()` on a handful of real test-split images.
+2. Visually confirm masks look reasonable, especially on thin longitudinal cracks (the report specifically flags letterboxing as protecting these from distortion — check masks aren't stretched/broken).
+3. Hand results to **Track D at CP2** for the evaluation harness.
+
+---
+
+## What to do while B4 trains in the background
+
+Training 50 epochs on ~14,000 images will take hours. Don't idle:
+- Pick up **Phase 9 float work** (privacy/docs) from the integration document
+- Write/expand `test_gps_interpolator.py`-style unit tests if Track D needs a second pair of hands
+- Pre-build the visual spot-check script for B5 so it's ready the moment weights land
+
+---
+
+## Track B summary checklist
+
+- [ ] B1: stub COCO → YOLO-seg conversion verified by hand-checking one label file
+- [ ] B2a: stub plumbing run completes without error (accuracy irrelevant)
+- [ ] B3: predictor returns `list[DetectionResult]` with `severity={}`, matches Day-0 schema exactly
+- [ ] **CP1 trigger received** → regenerate real `dataset.yaml`, launch B4 real training in background
+- [ ] B4: `runs/yolov11/road_damage_seg/weights/best.pt` exists
+- [ ] B5: visual spot-check done, hand off to Track D at **CP2**

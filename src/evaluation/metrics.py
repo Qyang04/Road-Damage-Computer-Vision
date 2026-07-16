@@ -4,6 +4,43 @@ import numpy as np
 from collections import defaultdict
 from geopy.distance import geodesic
 
+# === Track A: traditional CV baseline evaluation ===
+
+def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
+    """
+    Runs the Track A traditional CV baseline over a COCO test split and
+    reports bbox mAP via pycocotools. Class mapping is crude by design:
+    "pothole" -> D40 (6), "crack" -> D00 (0).
+    """
+    import cv2
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+    from src.models.baseline.traditional_cv import detect
+
+    coco_gt = COCO(gt_json)
+    coco_dt_list = []
+    for img_info in coco_gt.loadImgs(coco_gt.getImgIds()):
+        frame = cv2.imread(f"{test_split_dir}/images/{img_info['file_name']}")
+        if frame is None:
+            continue
+        for det in detect(frame, config):
+            coco_dt_list.append({
+                "image_id": img_info["id"],
+                "category_id": 6 if det.class_name == "pothole" else 0,
+                "bbox": list(det.bbox),
+                "score": 1.0,
+            })
+    if not coco_dt_list:
+        return {"note": "no detections — baseline likely too conservative on this test set"}
+    coco_dt = coco_gt.loadRes(coco_dt_list)
+    coco_eval = COCOeval(coco_gt, coco_dt, iouType="bbox")
+    coco_eval.evaluate()
+    coco_eval.accumulate()
+    coco_eval.summarize()
+    return {"mAP_50": coco_eval.stats[1], "mAP_50_95": coco_eval.stats[0]}
+
+# === Track D: model evaluation ===
+
 def mask_iou(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
     """Intersection over Union between two binary masks."""
     intersection = np.logical_and(mask_a, mask_b).sum()
