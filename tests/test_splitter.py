@@ -97,6 +97,26 @@ def test_split_class_balance_within_tolerance(tmp_path: Path) -> None:
         assert max(values) - min(values) <= 0.05
 
 
+def test_split_survives_singleton_dominant_class(tmp_path: Path) -> None:
+    # Regression: one image whose dominant class appears nowhere else (the
+    # real dataset's lone D0w0 image) must not crash StratifiedShuffleSplit.
+    coco_path, images_dir = _build_merged_dataset(tmp_path, n_images=100)
+    with coco_path.open(encoding="utf-8") as f:
+        coco = json.load(f)
+    singleton_id = 0  # rewrite image 0's annotations to a unique class
+    for ann in coco["annotations"]:
+        if ann["image_id"] == singleton_id:
+            ann["category_id"] = 9
+    coco["categories"].append({"id": 9, "name": "D9", "supercategory": "damage"})
+    with coco_path.open("w", encoding="utf-8") as f:
+        json.dump(coco, f)
+
+    splits = split_dataset(coco_path, images_dir, tmp_path / "splits", seed=42)
+
+    all_ids = splits["train"] + splits["val"] + splits["test"]
+    assert len(all_ids) == len(set(all_ids)) == 100
+
+
 def test_split_writes_images_and_valid_annotations(tmp_path: Path) -> None:
     coco_path, images_dir = _build_merged_dataset(tmp_path, n_images=50)
     out_dir = tmp_path / "splits"
