@@ -19,8 +19,11 @@ DATASET_SOURCES = [
     ("finder", "workspace_finder", "project_finder", "version_finder"),
 ]
 
-# Report Table XI raw counts, used for post-download sanity checking.
-EXPECTED_IMAGE_COUNTS = {"uag": 2821, "mithun": 7655, "finder": 9883}
+# Post-download sanity-check counts. mithun/finder match report Table XI;
+# uag is version 2 (the only non-augmented export), which carries 3,321
+# images vs the 2,821 the report cites — the project grew after the report
+# snapshot.
+EXPECTED_IMAGE_COUNTS = {"uag": 3321, "mithun": 7655, "finder": 9883}
 
 
 def _count_images(directory: Path) -> int:
@@ -119,7 +122,8 @@ def verify_download(output_dir: str) -> dict[str, int]:
         )
 
     total = sum(counts.values())
-    print(f"[i] Total images on disk: {total} (expected ~20,359 before dedup)")
+    expected_total = sum(EXPECTED_IMAGE_COUNTS.values())
+    print(f"[i] Total images on disk: {total} (expected ~{expected_total:,} before dedup)")
     return counts
 
 
