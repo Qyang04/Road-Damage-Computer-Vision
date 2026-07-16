@@ -57,7 +57,7 @@ def report_raw(raw_dir: Path) -> None:
             f"  {status}  {name:<8} {n:>6}/{expected} images, "
             f"{len(ann_files)} annotation file(s)"
         )
-    print(f"  Total: {total} / {sum(EXPECTED_IMAGE_COUNTS.values())} expected (~20,359)")
+    print(f"  Total: {total} / {sum(EXPECTED_IMAGE_COUNTS.values())} expected")
 
 
 def report_merged(merged_dir: Path) -> None:
