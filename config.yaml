@@ -11,7 +11,7 @@ paths:
 dataset:
   roboflow_workspace_uag: uag-da43f
   roboflow_project_uag: road-damage-tmjyb
-  roboflow_version_uag: 4
+  roboflow_version_uag: 2
   roboflow_workspace_mithun: mithunjayakumar
   roboflow_project_mithun: road-damage-yeyxs
   roboflow_version_mithun: 1
