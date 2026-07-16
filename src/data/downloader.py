@@ -23,31 +23,70 @@ DATASET_SOURCES = [
 EXPECTED_IMAGE_COUNTS = {"uag": 2821, "mithun": 7655, "finder": 9883}
 
 
-def download_all(config: dict, api_key: str, output_dir: str) -> None:
+def _count_images(directory: Path) -> int:
+    image_extensions = {".jpg", ".jpeg", ".png", ".bmp"}
+    if not directory.exists():
+        return 0
+    return sum(
+        1 for p in directory.rglob("*") if p.suffix.lower() in image_extensions
+    )
+
+
+def download_all(
+    config: dict, api_key: str, output_dir: str, max_attempts: int = 3
+) -> list[str]:
     """Download every configured Roboflow dataset into ``output_dir``.
 
     Each dataset lands in ``{output_dir}/{name}_road_damage/`` in COCO
-    segmentation format. Existing folders are left untouched
-    (``overwrite=False``), so the script is safe to re-run after a partial
-    download.
+    segmentation format. A dataset that already has images on disk is
+    skipped, so the script is safe to re-run after a partial download.
+
+    When Roboflow has to generate the export on first request, the library
+    can return without downloading anything — so every download is verified
+    by counting images on disk and retried (with ``overwrite=True``) until
+    files actually appear or ``max_attempts`` is exhausted.
+
+    Returns the names of datasets that still have no images after retries.
     """
     from roboflow import Roboflow
 
     rf = Roboflow(api_key=api_key)
+    failed: list[str] = []
+
     for name, ws_key, proj_key, ver_key in DATASET_SOURCES:
         workspace = config["dataset"][f"roboflow_{ws_key}"]
         project_id = config["dataset"][f"roboflow_{proj_key}"]
         version_num = config["dataset"][f"roboflow_{ver_key}"]
 
         location = os.path.join(output_dir, f"{name}_road_damage")
+        if _count_images(Path(location)) > 0:
+            print(f"[OK] {name} already on disk, skipping -> {location}")
+            continue
+
         project = rf.workspace(workspace).project(project_id)
         version = project.version(version_num)
-        version.download(
-            model_format="coco-segmentation",
-            location=location,
-            overwrite=False,
-        )
-        print(f"[OK] Downloaded {name} dataset -> {location}")
+
+        for attempt in range(1, max_attempts + 1):
+            version.download(
+                model_format="coco-segmentation",
+                location=location,
+                # A leftover empty folder from a failed attempt makes the
+                # library skip silently unless overwrite is set.
+                overwrite=True,
+            )
+            n = _count_images(Path(location))
+            if n > 0:
+                print(f"[OK] Downloaded {name} dataset ({n} images) -> {location}")
+                break
+            print(
+                f"[!] {name}: export generated but no files downloaded "
+                f"(attempt {attempt}/{max_attempts}) — retrying..."
+            )
+        else:
+            print(f"[!] {name}: FAILED after {max_attempts} attempts")
+            failed.append(name)
+
+    return failed
 
 
 def verify_download(output_dir: str) -> dict[str, int]:
@@ -105,5 +144,12 @@ if __name__ == "__main__":
         cfg = yaml.safe_load(f)
 
     raw_dir = cfg["paths"]["data_raw"]
-    download_all(cfg, api_key, raw_dir)
-    verify_download(raw_dir)
+    failed = download_all(cfg, api_key, raw_dir)
+    counts = verify_download(raw_dir)
+
+    if failed or any(n == 0 for n in counts.values()):
+        raise SystemExit(
+            f"ERROR: incomplete download ({failed or 'zero-image dataset'}). "
+            "Re-run this command; do NOT merge/split until all three "
+            "datasets are on disk."
+        )
