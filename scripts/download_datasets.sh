@@ -2,11 +2,18 @@
 # Track A — download the 3 Roboflow datasets and verify counts.
 #
 # Usage:
-#   bash scripts/download_datasets.sh          # A1 only: download + verify
-#   bash scripts/download_datasets.sh --full   # A1 + A2 merge + A3 split (full pipeline)
+#   bash scripts/download_datasets.sh              # A1 only: download + verify
+#   bash scripts/download_datasets.sh --full       # + A2 merge + dedup review + A3 split
+#   bash scripts/download_datasets.sh --full 4     # same, with a custom dedup threshold
+#
+# The dedup threshold (default 5) was chosen by reviewing outputs/dedup_review/
+# pairs: at 5 the removed images are true duplicates (Hamming 0-4); the spec's
+# original 10 wrongly merged distinct road scenes.
 #
 # Requires ROBOFLOW_API_KEY in the environment or in a .env file at repo root.
 set -euo pipefail
+
+DEDUP_THRESHOLD="${2:-5}"
 
 cd "$(dirname "$0")/.."
 
@@ -35,8 +42,14 @@ python scripts/check_dataset_status.py
 
 if [[ "${1:-}" == "--full" ]]; then
     echo
-    echo "=== A2: Merging + deduplicating (phash over every image — slow) ==="
-    python -m src.data.merger
+    echo "=== A2: Merging + deduplicating (phash over every image - slow) ==="
+    echo "    dedup threshold: ${DEDUP_THRESHOLD}"
+    python -m src.data.merger --threshold "${DEDUP_THRESHOLD}"
+
+    echo
+    echo "=== A2b: Dedup review samples (eyeball these!) ==="
+    rm -rf outputs/dedup_review
+    python scripts/inspect_duplicates.py
 
     echo
     echo "=== A3: Stratified 70/15/15 split ==="
