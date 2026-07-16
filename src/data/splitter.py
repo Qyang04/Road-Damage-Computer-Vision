@@ -97,6 +97,11 @@ def split_dataset(
 
     for split_name, ids in splits.items():
         split_dir = Path(output_dir) / split_name
+        # Clear stale output from previous runs: merged image IDs shift
+        # between merger runs, so old copies would otherwise accumulate
+        # beside the new ones as unlabeled orphans.
+        if split_dir.exists():
+            shutil.rmtree(split_dir)
         (split_dir / "images").mkdir(parents=True, exist_ok=True)
 
         split_images, split_anns = [], []
