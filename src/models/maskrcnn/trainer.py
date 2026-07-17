@@ -65,7 +65,8 @@ DEFAULT_WORK_DIR = "runs/maskrcnn"
 MODEL_FINAL_FILENAME = "model_final.pth"
 
 # Real split (published into config.yaml paths.data_splits at CP1). COCO layout.
-DEFAULT_DATA_ROOT = "data/splits"
+# data_root itself is read from config["paths"]["data_splits"] in train()/
+# train_phase() when not passed explicitly — no hardcoded default here.
 DEFAULT_TRAIN_ANN = "train/annotations.json"
 DEFAULT_TRAIN_PREFIX = "train/images/"
 DEFAULT_VAL_ANN = "val/annotations.json"
@@ -208,7 +209,7 @@ def train_phase(
     config: dict[str, Any],
     phase: int,
     *,
-    data_root: str | Path = DEFAULT_DATA_ROOT,
+    data_root: str | Path | None = None,
     work_dir: str | Path = DEFAULT_WORK_DIR,
     train_ann: str = DEFAULT_TRAIN_ANN,
     train_prefix: str = DEFAULT_TRAIN_PREFIX,
@@ -226,10 +227,17 @@ def train_phase(
     checkpoint from ``<work_dir>/phase1`` on its own, so the phase-2 job only
     needs phase 1's output directory to be present — a fresh process is fine.
     Finishing phase 2 also exports ``model_final.pth``, the CP3 artifact.
+
+    ``data_root`` defaults to ``config["paths"]["data_splits"]`` so this
+    always follows CP1's published split location rather than a stale
+    hardcoded path.
     """
 
     if phase not in (1, 2):
         raise ValueError(f"phase must be 1 or 2, got {phase!r}")
+
+    if data_root is None:
+        data_root = config["paths"]["data_splits"]
 
     build_runner = runner_builder or _load_runner_builder()
     work_dir = Path(work_dir)
@@ -263,7 +271,7 @@ def train_phase(
 def train(
     config: dict[str, Any],
     *,
-    data_root: str | Path = DEFAULT_DATA_ROOT,
+    data_root: str | Path | None = None,
     work_dir: str | Path = DEFAULT_WORK_DIR,
     train_ann: str = DEFAULT_TRAIN_ANN,
     train_prefix: str = DEFAULT_TRAIN_PREFIX,
@@ -278,7 +286,13 @@ def train(
     Phase 1 trains with the backbone frozen from the pretrained COCO weights
     for the locked 5,000 iters; phase 2 resumes from phase 1's final
     checkpoint with the backbone unfrozen for the locked 20,000 iters.
+
+    ``data_root`` defaults to ``config["paths"]["data_splits"]`` (see
+    ``train_phase``) when not passed explicitly.
     """
+
+    if data_root is None:
+        data_root = config["paths"]["data_splits"]
 
     phase_kwargs = dict(
         data_root=data_root,
