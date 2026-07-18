@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=maskrcnn-rd
+#SBATCH --partition=gpu-8c-l4-1g
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
