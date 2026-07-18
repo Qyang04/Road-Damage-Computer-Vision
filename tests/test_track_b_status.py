@@ -112,6 +112,32 @@ def test_collect_track_b_status_reports_completed_real_run_ready(
     assert "all 50 epochs" in training_status["message"]
 
 
+def test_collect_track_b_status_reports_non_finite_run_invalid(
+    tmp_path: Path,
+) -> None:
+    run_dir = _write_run_dir(
+        tmp_path / "runs",
+        epoch=20,
+        configured_epochs=50,
+    )
+    results_path = run_dir / "results.csv"
+    results_path.write_text(
+        results_path.read_text(encoding="utf-8").replace("1.0,0.9", "1.0,nan"),
+        encoding="utf-8",
+    )
+
+    status = collect_track_b_status(
+        splits_dir=tmp_path / "splits",
+        dataset_yaml=tmp_path / "splits" / "dataset.yaml",
+        run_dir=run_dir,
+        spot_check_dir=tmp_path / "outputs" / "spot_check",
+    )
+
+    training_status = status["b4_training_run"]
+    assert training_status["status"] == "invalid"
+    assert "non-finite" in training_status["message"]
+
+
 def test_track_b_status_cli_prints_all_gate_labels(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -206,9 +232,12 @@ def _write_run_dir(
 
     (run_dir / "results.csv").write_text(
         (
-            "epoch,metrics/mAP50(M),metrics/mAP50-95(M),"
+            "epoch,train/box_loss,train/seg_loss,train/cls_loss,train/dfl_loss,"
+            "val/box_loss,val/seg_loss,val/cls_loss,val/dfl_loss,"
+            "metrics/mAP50(M),metrics/mAP50-95(M),"
             "metrics/precision(M),metrics/recall(M)\n"
-            f"{epoch},0.1000,0.0500,0.2000,0.3000\n"
+            f"{epoch},1.0,0.9,0.8,0.7,1.1,1.0,0.9,0.8,"
+            "0.1000,0.0500,0.2000,0.3000\n"
         ),
         encoding="utf-8",
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 
 import yaml
@@ -111,12 +112,29 @@ def _validate_label_file(label_path: Path, nc: int) -> int:
         coords = [float(value) for value in parts[1:]]
         if len(coords) % 2 != 0:
             raise ValueError(f"{label_path}:{line_number} has an odd coordinate count")
+        if any(not math.isfinite(value) for value in coords):
+            raise ValueError(
+                f"{label_path}:{line_number} contains a non-finite coordinate"
+            )
         if any(value < 0.0 or value > 1.0 for value in coords):
             raise ValueError(
                 f"{label_path}:{line_number} has coordinate outside normalized [0, 1]"
             )
+        if _polygon_area(coords) <= 0.0:
+            raise ValueError(
+                f"{label_path}:{line_number} contains a zero-area polygon"
+            )
         row_count += 1
     return row_count
+
+
+def _polygon_area(coords: list[float]) -> float:
+    points = list(zip(coords[0::2], coords[1::2]))
+    doubled_area = sum(
+        x1 * y2 - x2 * y1
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1])
+    )
+    return abs(doubled_area) / 2.0
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:

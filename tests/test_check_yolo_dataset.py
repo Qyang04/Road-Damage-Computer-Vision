@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,40 @@ def test_validate_yolo_dataset_rejects_bad_normalized_coordinate(
 
     with pytest.raises(ValueError, match="outside normalized"):
         validate_yolo_dataset(dataset_yaml)
+
+
+def test_validate_yolo_dataset_rejects_non_finite_coordinate(tmp_path: Path) -> None:
+    dataset_yaml = _write_dataset(tmp_path)
+    (tmp_path / "train" / "labels" / "train_001.txt").write_text(
+        f"0 0.0 0.0 {math.nan} 0.0 1.0 1.0",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="non-finite"):
+        validate_yolo_dataset(dataset_yaml)
+
+
+def test_validate_yolo_dataset_rejects_zero_area_polygon(tmp_path: Path) -> None:
+    dataset_yaml = _write_dataset(tmp_path)
+    (tmp_path / "train" / "labels" / "train_001.txt").write_text(
+        "0 0.0 0.0 0.5 0.5 1.0 1.0",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="zero-area"):
+        validate_yolo_dataset(dataset_yaml)
+
+
+def test_validate_yolo_dataset_accepts_thin_non_zero_polygon(tmp_path: Path) -> None:
+    dataset_yaml = _write_dataset(tmp_path)
+    (tmp_path / "train" / "labels" / "train_001.txt").write_text(
+        "0 0.0 0.0 1.0 0.0 1.0 0.000001",
+        encoding="utf-8",
+    )
+
+    summary = validate_yolo_dataset(dataset_yaml)
+
+    assert summary["train"]["instances"] == 1
 
 
 def _write_dataset(root: Path) -> Path:

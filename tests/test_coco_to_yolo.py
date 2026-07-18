@@ -116,6 +116,31 @@ def test_coco_to_yolo_seg_rejects_invalid_polygon_shape(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="even number"):
         coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
 
+
+def test_coco_to_yolo_seg_rejects_zero_area_polygon(tmp_path: Path) -> None:
+    coco_json_path = tmp_path / "zero_area_instances.json"
+    coco_json_path.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "bad.jpg", "width": 640, "height": 640}
+                ],
+                "annotations": [
+                    {
+                        "id": 1,
+                        "image_id": 1,
+                        "category_id": 0,
+                        "segmentation": [[10.0, 10.0, 20.0, 20.0, 30.0, 30.0]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="zero-area"):
+        coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
+
 def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
     tmp_path: Path,
 ) -> None:

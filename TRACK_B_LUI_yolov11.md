@@ -9,7 +9,7 @@
 
 ## Current implementation status
 
-Updated after the real B1 preparation and validation on HPC (2026-07-18):
+Updated after B4 attempt 1 diagnosis on HPC (2026-07-19):
 
 - B1 stub conversion is implemented and tested in `src/data/coco_to_yolo.py`.
 - B1 real CP1 conversion is implemented through `prepare_yolo_split_dataset()`.
@@ -31,9 +31,17 @@ Updated after the real B1 preparation and validation on HPC (2026-07-18):
 - The 10-class schema is retained, but `D0w0` has no training instances and
   only one validation instance. B4 cannot learn that class, so report its
   result as a dataset limitation rather than a model failure.
-- B4 and B5 remain pending: no real 50-epoch-configured run or visual
-  spot-check evidence exists yet. The local checkout still contains only the
-  earlier 3-epoch stub/plumbing run.
+- B4 attempt 1 is rejected. It used explicit AdamW with `lr0=0.01`; segment
+  loss became non-finite at epoch 12, all losses became non-finite by epoch 15,
+  and patience stopped the diverged run at epoch 20. Its preserved epoch-10
+  `best.pt` reached mask mAP50 0.0496 and mask mAP50-95 0.0158, but it is not
+  accepted as the Track B handoff model.
+- The corrected B4 configuration uses AdamW with `lr0=0.001`, matching
+  Ultralytics' Adam-family guidance for unstable fine-tuning. Dataset checks
+  now reject non-finite and zero-area polygons, and run checks reject any
+  non-finite loss while reporting the best finite epoch.
+- B4 and B5 remain pending until the corrected real run and visual spot-check
+  both pass.
 
 Recommended one-step-at-a-time command order after Track A dataset build on HPC:
 
@@ -252,6 +260,7 @@ Training up to 50 epochs on 9,347 images will take hours. Don't idle:
 - [x] B2a: stub plumbing path implemented; local run evidence is only 3 epochs, accuracy irrelevant
 - [x] B3: predictor returns `list[DetectionResult]` with `severity={}`, matches Day-0 schema exactly
 - [x] **CP1 trigger received on HPC**: 9,347 / 2,003 / 2,003 image splits; `--prepare-only` and `check_yolo_dataset.py` passed
+- [x] B4 attempt 1 diagnosed and rejected: segment loss `NaN` from epoch 12; early stop at epoch 20 was not normal convergence
 - [ ] B4: `runs/yolov11/road_damage_seg/weights/best.pt` exists
-- [ ] B4 verification: `check_yolov11_run.py` reports real-training metrics; if status is `review_early_stop`, confirm the Ultralytics log records a normal patience-based stop
+- [ ] B4 verification: `check_yolov11_run.py` reports finite losses and best-epoch metrics; if status is `review_early_stop`, confirm the Ultralytics log records normal finite convergence
 - [ ] B5: visual spot-check done, summary/previews saved, hand off to Track D at **CP2**
