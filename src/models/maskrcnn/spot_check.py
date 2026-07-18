@@ -167,6 +167,12 @@ def main(argv: list[str] | None = None) -> int:
         "--output-dir", default="outputs/detections/maskrcnn_spot_check"
     )
     parser.add_argument("--max-images", type=int, default=10)
+    parser.add_argument(
+        "--score-threshold",
+        type=float,
+        default=None,
+        help="Overrides config.yaml's maskrcnn.score_threshold for this run.",
+    )
     args = parser.parse_args(argv)
 
     with Path(args.config).open(encoding="utf-8") as config_file:
@@ -175,7 +181,9 @@ def main(argv: list[str] | None = None) -> int:
     image_dir = args.image_dir or str(
         Path(config["paths"]["data_splits"]) / "test" / "images"
     )
-    predictor = MaskRCNNPredictor(args.weights, config)
+    predictor = MaskRCNNPredictor(
+        args.weights, config, score_threshold=args.score_threshold
+    )
     summary = run_spot_check(
         predictor, image_dir, args.output_dir, max_images=args.max_images
     )
