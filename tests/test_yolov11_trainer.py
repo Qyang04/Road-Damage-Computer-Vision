@@ -94,3 +94,4 @@ def test_train_stub_limits_run_to_short_plumbing_epochs() -> None:
     train_stub(config, "data/stub/dataset.yaml", yolo_cls=FakeYOLO)
 
     assert FakeYOLO.train_calls[0]["epochs"] == 3
+    assert FakeYOLO.train_calls[0]["name"] == "road_damage_seg_stub"

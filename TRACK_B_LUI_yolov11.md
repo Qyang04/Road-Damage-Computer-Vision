@@ -9,7 +9,7 @@
 
 ## Current implementation status
 
-Updated after the Track B implementation pass:
+Updated after the real B1 preparation and validation on HPC (2026-07-18):
 
 - B1 stub conversion is implemented and tested in `src/data/coco_to_yolo.py`.
 - B1 real CP1 conversion is implemented through `prepare_yolo_split_dataset()`.
@@ -17,14 +17,23 @@ Updated after the Track B implementation pass:
   into YOLO `labels/` folders and writes `data/splits/dataset.yaml`.
 - B2/B4 training is wired through `src/models/yolov11/training_cli.py`.
   Use `--prepare-only` to verify real labels before launching the long GPU run.
+  Stub runs use `runs/yolov11/road_damage_seg_stub`; the real B4 run alone
+  uses `runs/yolov11/road_damage_seg`, preventing an earlier plumbing run from
+  sending B4 output to an unexpected auto-suffixed directory.
 - B3 predictor is implemented in `src/models/yolov11/predictor.py` and returns
   `DetectionResult` objects with `severity={}` for Track D.
 - B4/B5 verification gates now exist:
   `scripts/check_yolo_dataset.py`, `scripts/check_yolov11_run.py`,
   `scripts/track_b_status.py`, and `src/models/yolov11/spot_check.py`.
-- Local status is not complete yet: the real CP1 split is missing locally, and
-  the local YOLO run is only a 3-epoch stub/plumbing run, not the real 50-epoch
-  B4 result.
+- CP1 and B1 are ready on HPC. Real conversion produced train 9,347 images /
+  11,280 instances, val 2,003 / 2,394, and test 2,003 / 2,421. Every image has
+  a corresponding YOLO label file and `check_yolo_dataset.py` passes.
+- The 10-class schema is retained, but `D0w0` has no training instances and
+  only one validation instance. B4 cannot learn that class, so report its
+  result as a dataset limitation rather than a model failure.
+- B4 and B5 remain pending: no real 50-epoch-configured run or visual
+  spot-check evidence exists yet. The local checkout still contains only the
+  earlier 3-epoch stub/plumbing run.
 
 Recommended one-step-at-a-time command order after Track A dataset build on HPC:
 
@@ -42,6 +51,7 @@ Expected final Track B handoff evidence:
 - `data/splits/dataset.yaml`
 - `data/splits/{train,val,test}/labels/*.txt`
 - `runs/yolov11/road_damage_seg/weights/best.pt`
+- `runs/yolov11/road_damage_seg/args.yaml`
 - `runs/yolov11/road_damage_seg/results.csv`
 - `outputs/yolov11_spot_check/summary.json`
 - `outputs/yolov11_spot_check/*_spot_check.jpg`
@@ -53,6 +63,10 @@ Expected final Track B handoff evidence:
 Build and test this against **`data/stub/instances.json`** first.
 
 **File**: `src/data/coco_to_yolo.py`
+
+The block below is the original implementation guidance. The source file and
+its tests are canonical; the implemented version also validates polygons,
+clears stale labels, prepares all three real splits, and writes `dataset.yaml`.
 
 ```python
 """
@@ -117,6 +131,10 @@ def generate_dataset_yaml(splits_dir: str, class_names: list, output_path: str):
 
 **File**: `src/models/yolov11/trainer.py`
 
+The block below is the original implementation guidance. The source file is
+canonical and additionally supports the 3-epoch stub override, explicit device
+selection, and configured worker count.
+
 ```python
 from ultralytics import YOLO
 
@@ -157,6 +175,9 @@ def train(config: dict, dataset_yaml_path: str = "data/splits/dataset.yaml"):
 ## B3 — Predictor (must match the Day-0 `DetectionResult` contract exactly)
 
 **File**: `src/models/yolov11/predictor.py`
+
+The block below is the original implementation guidance. The source file and
+predictor tests are canonical.
 
 ```python
 from ultralytics import YOLO
@@ -207,15 +228,17 @@ class YOLOv11Predictor:
 ## B5 — Post-training validation
 
 Once B4's real weights exist:
-1. Run `predictor.predict_frame()` on a handful of real test-split images.
+1. Run `python -m src.models.yolov11.spot_check --max-images 10` on real
+   test-split images.
 2. Visually confirm masks look reasonable, especially on thin longitudinal cracks (the report specifically flags letterboxing as protecting these from distortion — check masks aren't stretched/broken).
-3. Hand results to **Track D at CP2** for the evaluation harness.
+3. Confirm `outputs/yolov11_spot_check/summary.json` and preview JPGs exist.
+4. Hand results to **Track D at CP2** for the evaluation harness.
 
 ---
 
 ## What to do while B4 trains in the background
 
-Training 50 epochs on ~14,000 images will take hours. Don't idle:
+Training up to 50 epochs on 9,347 images will take hours. Don't idle:
 - Pick up **Phase 9 float work** (privacy/docs) from the integration document
 - Write/expand `test_gps_interpolator.py`-style unit tests if Track D needs a second pair of hands
 - Pre-build the visual spot-check script for B5 so it's ready the moment weights land
@@ -228,7 +251,7 @@ Training 50 epochs on ~14,000 images will take hours. Don't idle:
 - [x] B1 real CP1 path: Track A COCO splits convert into YOLO labels + `dataset.yaml`
 - [x] B2a: stub plumbing path implemented; local run evidence is only 3 epochs, accuracy irrelevant
 - [x] B3: predictor returns `list[DetectionResult]` with `severity={}`, matches Day-0 schema exactly
-- [ ] **CP1 trigger received locally/on HPC** → run `--prepare-only`, then `check_yolo_dataset.py`
+- [x] **CP1 trigger received on HPC**: 9,347 / 2,003 / 2,003 image splits; `--prepare-only` and `check_yolo_dataset.py` passed
 - [ ] B4: `runs/yolov11/road_damage_seg/weights/best.pt` exists
-- [ ] B4 verification: `check_yolov11_run.py` reports expected real-training epoch/metrics
+- [ ] B4 verification: `check_yolov11_run.py` reports real-training metrics; if status is `review_early_stop`, confirm the Ultralytics log records a normal patience-based stop
 - [ ] B5: visual spot-check done, summary/previews saved, hand off to Track D at **CP2**

@@ -114,12 +114,24 @@ def _training_run_status(run_dir: Path, expected_epochs: int) -> dict[str, Any]:
         }
 
     epoch = int(summary["epoch"])
-    status = "ready" if epoch >= expected_epochs else "stub_or_incomplete"
-    message = (
-        "YOLO training artifacts are present"
-        if status == "ready"
-        else f"YOLO run exists, but epoch {epoch} is below expected {expected_epochs}"
-    )
+    configured_epochs = int(summary["configured_epochs"])
+    if configured_epochs < expected_epochs:
+        status = "stub_or_incomplete"
+        message = (
+            f"YOLO run was configured for {configured_epochs} epochs, "
+            f"below the expected real run of {expected_epochs}"
+        )
+    elif epoch < configured_epochs:
+        status = "review_early_stop"
+        message = (
+            f"YOLO real run was configured for {configured_epochs} epochs but "
+            f"ended at epoch {epoch}; verify early stopping in the training log"
+        )
+    else:
+        status = "ready"
+        message = (
+            f"YOLO training artifacts are present for all {configured_epochs} epochs"
+        )
     return {
         "status": status,
         "message": message,

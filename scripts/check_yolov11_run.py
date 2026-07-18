@@ -6,9 +6,12 @@ import argparse
 import csv
 from pathlib import Path
 
+import yaml
+
 
 DEFAULT_RUN_DIR = "runs/yolov11/road_damage_seg"
 REQUIRED_FILES = (
+    "args.yaml",
     "weights/best.pt",
     "weights/last.pt",
     "results.csv",
@@ -42,10 +45,12 @@ def validate_yolov11_run(run_dir: str | Path) -> dict[str, float | int | str]:
     if not rows:
         raise ValueError(f"No metric rows found in {root / 'results.csv'}")
 
+    configured_epochs = _read_configured_epochs(root / "args.yaml")
     final_row = rows[-1]
     return {
         "run_dir": str(root),
         "epoch": int(float(final_row["epoch"])),
+        "configured_epochs": configured_epochs,
         "mask_map50": float(final_row["metrics/mAP50(M)"]),
         "mask_map50_95": float(final_row["metrics/mAP50-95(M)"]),
         "mask_precision": float(final_row["metrics/precision(M)"]),
@@ -60,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "[final] "
         f"epoch={summary['epoch']} "
+        f"configured_epochs={summary['configured_epochs']} "
         f"mask_mAP50={summary['mask_map50']:.4f} "
         f"mask_mAP50-95={summary['mask_map50_95']:.4f} "
         f"precision={summary['mask_precision']:.4f} "
@@ -91,7 +97,18 @@ def _read_results_csv(results_csv: Path) -> list[dict[str, str]]:
                     for key, value in raw_row.items()
                 }
             )
-        return rows
+    return rows
+
+
+def _read_configured_epochs(args_yaml: Path) -> int:
+    run_args = yaml.safe_load(args_yaml.read_text(encoding="utf-8"))
+    if not isinstance(run_args, dict) or "epochs" not in run_args:
+        raise ValueError(f"{args_yaml} is missing a valid epochs setting")
+
+    configured_epochs = int(run_args["epochs"])
+    if configured_epochs <= 0:
+        raise ValueError(f"{args_yaml} epochs must be positive")
+    return configured_epochs
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
