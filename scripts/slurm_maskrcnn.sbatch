@@ -19,7 +19,8 @@
 set -euo pipefail
 
 # module load cuda/12.1        # example — match the cluster's CUDA module
-source .venv/bin/activate
+source /application/miniconda/25.7.0/etc/profile.d/conda.sh
+conda activate roaddamage
 
 python scripts/check_gpu.py
 python -m src.models.maskrcnn.training_cli --mode real "$@"
