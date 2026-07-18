@@ -98,6 +98,47 @@ def generate_dataset_yaml(
     return yaml_path
 
 
+def prepare_yolo_split_dataset(
+    splits_dir: str | Path,
+    class_names: list[str],
+    output_path: str | Path | None = None,
+    *,
+    split_names: tuple[str, ...] = ("train", "val", "test"),
+) -> Path:
+    """Prepare a Track-A COCO split directory for Ultralytics training.
+
+    Track A writes ``{split}/annotations.json`` and ``{split}/images``. YOLO
+    segmentation also needs a sibling ``{split}/labels`` directory containing
+    one normalized polygon ``.txt`` file per image.
+    """
+
+    root = Path(splits_dir)
+    for split_name in split_names:
+        split_dir = root / split_name
+        annotations_path = split_dir / "annotations.json"
+        images_dir = split_dir / "images"
+        labels_dir = split_dir / "labels"
+
+        if not annotations_path.is_file():
+            raise FileNotFoundError(
+                f"CP1 real dataset is not ready: expected {annotations_path}"
+            )
+        if not images_dir.is_dir():
+            raise FileNotFoundError(
+                f"CP1 real dataset is not ready: expected {images_dir}"
+            )
+
+        if labels_dir.exists():
+            shutil.rmtree(labels_dir)
+        coco_to_yolo_seg(annotations_path, labels_dir)
+
+    return generate_dataset_yaml(
+        root,
+        class_names,
+        output_path or root / "dataset.yaml",
+    )
+
+
 def prepare_yolo_stub_dataset(
     stub_dir: str | Path,
     output_dir: str | Path,
