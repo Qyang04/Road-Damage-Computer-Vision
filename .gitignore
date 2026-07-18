@@ -20,6 +20,9 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# Local reference documents
+*.pdf
+
 # Data, model weights, and generated outputs
 data/raw/**
 data/merged/**
