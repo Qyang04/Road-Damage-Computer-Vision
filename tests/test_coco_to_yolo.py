@@ -10,6 +10,7 @@ import yaml
 from src.data.coco_to_yolo import (
     coco_to_yolo_seg,
     generate_dataset_yaml,
+    prepare_yolo_split_dataset,
     prepare_yolo_stub_dataset,
 )
 
@@ -166,3 +167,63 @@ def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
             assert label_path.read_text(encoding="utf-8").strip()
 
     assert sorted(copied_images) == [f"stub_{index:03d}.jpg" for index in range(20)]
+
+def test_prepare_yolo_split_dataset_converts_track_a_split_layout(
+    tmp_path: Path,
+) -> None:
+    splits_dir = tmp_path / "splits"
+    class_names = ["D00", "D40"]
+
+    for split_name in ("train", "val", "test"):
+        image_dir = splits_dir / split_name / "images"
+        label_dir = splits_dir / split_name / "labels"
+        image_dir.mkdir(parents=True)
+        label_dir.mkdir()
+        (label_dir / "stale.txt").write_text("old label", encoding="utf-8")
+
+        image_name = f"{split_name}_001.jpg"
+        (image_dir / image_name).write_bytes(b"fake image bytes")
+        (splits_dir / split_name / "annotations.json").write_text(
+            json.dumps(
+                {
+                    "images": [
+                        {
+                            "id": 1,
+                            "file_name": image_name,
+                            "width": 100,
+                            "height": 50,
+                        }
+                    ],
+                    "annotations": [
+                        {
+                            "id": 1,
+                            "image_id": 1,
+                            "category_id": 1,
+                            "segmentation": [[0, 0, 100, 0, 100, 50, 0, 50]],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    dataset_yaml_path = prepare_yolo_split_dataset(splits_dir, class_names)
+
+    dataset_yaml = yaml.safe_load(dataset_yaml_path.read_text(encoding="utf-8"))
+    assert dataset_yaml == {
+        "path": str(splits_dir.resolve()),
+        "train": "train/images",
+        "val": "val/images",
+        "test": "test/images",
+        "nc": 2,
+        "names": class_names,
+    }
+
+    for split_name in ("train", "val", "test"):
+        label_dir = splits_dir / split_name / "labels"
+        assert not (label_dir / "stale.txt").exists()
+        label_path = label_dir / f"{split_name}_001.txt"
+        assert label_path.read_text(encoding="utf-8") == (
+            "1 0.000000 0.000000 1.000000 0.000000 "
+            "1.000000 1.000000 0.000000 1.000000"
+        )
