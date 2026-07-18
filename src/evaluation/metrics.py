@@ -1,10 +1,11 @@
 """Compute segmentation and runtime metrics."""
 
-import numpy as np
 from collections import defaultdict
-from geopy.distance import geodesic
+
+import numpy as np
 
 # === Track A: traditional CV baseline evaluation ===
+
 
 def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
     """
@@ -31,7 +32,7 @@ def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
                 "score": 1.0,
             })
     if not coco_dt_list:
-        return {"note": "no detections — baseline likely too conservative on this test set"}
+        return {"note": "no detections - baseline likely too conservative on this test set"}
     coco_dt = coco_gt.loadRes(coco_dt_list)
     coco_eval = COCOeval(coco_gt, coco_dt, iouType="bbox")
     coco_eval.evaluate()
@@ -39,13 +40,17 @@ def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
     coco_eval.summarize()
     return {"mAP_50": coco_eval.stats[1], "mAP_50_95": coco_eval.stats[0]}
 
+
 # === Track D: model evaluation ===
+
 
 def mask_iou(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
     """Intersection over Union between two binary masks."""
     intersection = np.logical_and(mask_a, mask_b).sum()
     union = np.logical_or(mask_a, mask_b).sum()
     return intersection / union if union > 0 else 0.0
+
+
 
 def match_detections(predictions: list, ground_truths: list,
                      iou_threshold: float = 0.50) -> dict:
@@ -107,12 +112,117 @@ def match_detections(predictions: list, ground_truths: list,
         "per_class_fn": dict(per_class_fn),
     }
 
+
+
+def confusion_matrix_from_detections(
+    predictions: list,
+    ground_truths: list,
+    num_classes: int,
+    iou_threshold: float = 0.50,
+    background_label: str = "background",
+) -> dict:
+    """Build an object-detection confusion matrix from segmentation masks.
+
+    Rows are ground-truth classes, columns are predicted classes. The final row
+    and final column represent background.
+
+    Matching is per image, descending-confidence, one-to-one, and class-agnostic
+    once the image is fixed. This lets off-diagonal cells capture real class
+    confusions instead of collapsing them into separate FP/FN counts.
+    """
+
+    if num_classes <= 0:
+        raise ValueError(f"num_classes must be positive, got {num_classes!r}")
+
+    matrix = np.zeros((num_classes + 1, num_classes + 1), dtype=int)
+    bg_index = num_classes
+
+    preds_by_image = defaultdict(list)
+    gts_by_image = defaultdict(list)
+
+    for pred in predictions:
+        preds_by_image[pred["image_id"]].append(pred)
+    for gt in ground_truths:
+        gts_by_image[gt["image_id"]].append(gt)
+
+    image_ids = sorted(set(preds_by_image) | set(gts_by_image))
+    matched_ious: list[float] = []
+
+    for image_id in image_ids:
+        image_preds = sorted(
+            preds_by_image.get(image_id, []),
+            key=lambda pred: -pred["confidence"],
+        )
+        image_gts = gts_by_image.get(image_id, [])
+        matched_gt = set()
+
+        for pred in image_preds:
+            best_iou, best_idx = 0.0, None
+            for gt_idx, gt in enumerate(image_gts):
+                if gt_idx in matched_gt:
+                    continue
+                iou = mask_iou(pred["mask"], gt["mask"])
+                if iou > best_iou:
+                    best_iou, best_idx = iou, gt_idx
+
+            pred_class = int(pred["class_id"])
+            if best_idx is not None and best_iou >= iou_threshold:
+                gt = image_gts[best_idx]
+                gt_class = int(gt["class_id"])
+                matrix[gt_class, pred_class] += 1
+                matched_gt.add(best_idx)
+                matched_ious.append(best_iou)
+            else:
+                matrix[bg_index, pred_class] += 1
+
+        for gt_idx, gt in enumerate(image_gts):
+            if gt_idx in matched_gt:
+                continue
+            gt_class = int(gt["class_id"])
+            matrix[gt_class, bg_index] += 1
+
+    tp = int(np.trace(matrix[:num_classes, :num_classes]))
+    fp = int(matrix[bg_index, :num_classes].sum())
+    fn = int(matrix[:num_classes, bg_index].sum())
+    total_matches = int(matrix[:num_classes, :num_classes].sum())
+    off_diagonal = total_matches - tp
+
+    precision = tp / (tp + fp) if (tp + fp) else 0.0
+    recall = tp / (tp + fn) if (tp + fn) else 0.0
+    f1 = (2 * precision * recall / (precision + recall)
+          if (precision + recall) else 0.0)
+
+    per_class_support = matrix[:num_classes, :].sum(axis=1).astype(int).tolist()
+    per_class_predicted = matrix[:, :num_classes].sum(axis=0).astype(int).tolist()
+    per_class_tp = np.diag(matrix[:num_classes, :num_classes]).astype(int).tolist()
+
+    return {
+        "matrix": matrix,
+        "labels": [str(class_id) for class_id in range(num_classes)] + [background_label],
+        "background_index": bg_index,
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "off_diagonal": int(off_diagonal),
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "mean_iou": float(np.mean(matched_ious)) if matched_ious else 0.0,
+        "per_class_support": per_class_support,
+        "per_class_predicted": per_class_predicted,
+        "per_class_tp": per_class_tp,
+    }
+
+
+
 def compute_geospatial_accuracy(interpolated_points: list,
                                 reference_points: list) -> dict:
     """
     Both args: list of (lat, lon) tuples, same length and order.
     Report Section III-C-2 / III-E-1.
     """
+    from geopy.distance import geodesic
+
     assert len(interpolated_points) == len(reference_points)
     errors_m = np.array([
         geodesic(i, r).meters
