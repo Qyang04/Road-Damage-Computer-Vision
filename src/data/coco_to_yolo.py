@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import shutil
 from collections import defaultdict
@@ -209,18 +210,36 @@ def _normalise_polygon(
             f"Annotation {annotation_id} polygon must contain at least three x/y points"
         )
 
-    normalised: list[str] = []
+    points: list[tuple[float, float]] = []
     for index in range(0, len(polygon), 2):
         x = float(polygon[index])
         y = float(polygon[index + 1])
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError(
+                f"Annotation {annotation_id} polygon contains non-finite coordinates"
+            )
         if not 0 <= x <= width or not 0 <= y <= height:
             raise ValueError(
                 f"Annotation {annotation_id} polygon point ({x}, {y}) is outside image bounds"
             )
+        points.append((x, y))
 
+    if _polygon_area(points) <= 0.0:
+        raise ValueError(f"Annotation {annotation_id} polygon has zero-area geometry")
+
+    normalised: list[str] = []
+    for x, y in points:
         normalised.extend([f"{x / width:.6f}", f"{y / height:.6f}"])
 
     return normalised
+
+
+def _polygon_area(points: list[tuple[float, float]]) -> float:
+    doubled_area = sum(
+        x1 * y2 - x2 * y1
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1])
+    )
+    return abs(doubled_area) / 2.0
 
 
 def _split_image_names(

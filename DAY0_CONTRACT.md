@@ -98,7 +98,7 @@ yolov11:
   epochs:         50
   batch_size:     16
   imgsz:          640
-  lr0:            0.01
+  lr0:            0.001
   lrf:            0.01
   optimizer:      AdamW
   cos_lr:         true

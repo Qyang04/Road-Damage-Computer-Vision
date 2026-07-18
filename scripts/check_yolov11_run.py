@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 from pathlib import Path
 
 import yaml
@@ -25,6 +26,17 @@ METRIC_COLUMNS = (
     "metrics/precision(M)",
     "metrics/recall(M)",
 )
+LOSS_COLUMNS = (
+    "train/box_loss",
+    "train/seg_loss",
+    "train/cls_loss",
+    "train/dfl_loss",
+    "val/box_loss",
+    "val/seg_loss",
+    "val/cls_loss",
+    "val/dfl_loss",
+)
+RESULT_COLUMNS = METRIC_COLUMNS + LOSS_COLUMNS
 
 
 def validate_yolov11_run(run_dir: str | Path) -> dict[str, float | int | str]:
@@ -46,15 +58,18 @@ def validate_yolov11_run(run_dir: str | Path) -> dict[str, float | int | str]:
         raise ValueError(f"No metric rows found in {root / 'results.csv'}")
 
     configured_epochs = _read_configured_epochs(root / "args.yaml")
+    _validate_finite_results(rows, root / "results.csv")
     final_row = rows[-1]
+    best_row = max(rows, key=lambda row: float(row["metrics/mAP50-95(M)"]))
     return {
         "run_dir": str(root),
         "epoch": int(float(final_row["epoch"])),
+        "best_epoch": int(float(best_row["epoch"])),
         "configured_epochs": configured_epochs,
-        "mask_map50": float(final_row["metrics/mAP50(M)"]),
-        "mask_map50_95": float(final_row["metrics/mAP50-95(M)"]),
-        "mask_precision": float(final_row["metrics/precision(M)"]),
-        "mask_recall": float(final_row["metrics/recall(M)"]),
+        "mask_map50": float(best_row["metrics/mAP50(M)"]),
+        "mask_map50_95": float(best_row["metrics/mAP50-95(M)"]),
+        "mask_precision": float(best_row["metrics/precision(M)"]),
+        "mask_recall": float(best_row["metrics/recall(M)"]),
     }
 
 
@@ -63,9 +78,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = validate_yolov11_run(args.run_dir)
     print(f"[OK] YOLOv11 run artifacts exist: {summary['run_dir']}")
     print(
-        "[final] "
-        f"epoch={summary['epoch']} "
+        "[best] "
+        f"final_epoch={summary['epoch']} "
         f"configured_epochs={summary['configured_epochs']} "
+        f"best_epoch={summary['best_epoch']} "
         f"mask_mAP50={summary['mask_map50']:.4f} "
         f"mask_mAP50-95={summary['mask_map50_95']:.4f} "
         f"precision={summary['mask_precision']:.4f} "
@@ -82,11 +98,11 @@ def _read_results_csv(results_csv: Path) -> list[dict[str, str]]:
 
         fieldnames = [field.strip() for field in reader.fieldnames]
         missing_columns = sorted(
-            set(METRIC_COLUMNS).difference(set(fieldnames))
+            set(RESULT_COLUMNS).difference(set(fieldnames))
         )
         if missing_columns:
             raise ValueError(
-                f"{results_csv} is missing metric columns: {', '.join(missing_columns)}"
+                f"{results_csv} is missing required columns: {', '.join(missing_columns)}"
             )
 
         rows: list[dict[str, str]] = []
@@ -98,6 +114,27 @@ def _read_results_csv(results_csv: Path) -> list[dict[str, str]]:
                 }
             )
     return rows
+
+
+def _validate_finite_results(
+    rows: list[dict[str, str]],
+    results_csv: Path,
+) -> None:
+    for row in rows:
+        epoch = row["epoch"]
+        for column in RESULT_COLUMNS:
+            raw_value = row[column]
+            try:
+                value = float(raw_value)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{results_csv} epoch {epoch} has invalid {column}={raw_value}"
+                ) from exc
+            if not math.isfinite(value):
+                raise ValueError(
+                    f"{results_csv} epoch {epoch} has non-finite "
+                    f"{column}={raw_value}"
+                )
 
 
 def _read_configured_epochs(args_yaml: Path) -> int:

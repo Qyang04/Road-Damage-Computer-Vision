@@ -107,9 +107,14 @@ def _yolo_dataset_status(dataset_yaml: Path) -> dict[str, Any]:
 def _training_run_status(run_dir: Path, expected_epochs: int) -> dict[str, Any]:
     try:
         summary = validate_yolov11_run(run_dir)
-    except (FileNotFoundError, ValueError) as exc:
+    except FileNotFoundError as exc:
         return {
             "status": "pending",
+            "message": str(exc),
+        }
+    except ValueError as exc:
+        return {
+            "status": "invalid",
             "message": str(exc),
         }
 
