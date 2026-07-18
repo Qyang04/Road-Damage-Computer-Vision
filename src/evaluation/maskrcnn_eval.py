@@ -32,6 +32,7 @@ def evaluate_maskrcnn(
     test_root: str | Path | None = None,
     output_dir: str | Path = "outputs/reports",
     max_images: int | None = None,
+    score_threshold: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate Mask R-CNN on the test split and write report files."""
 
@@ -52,7 +53,7 @@ def evaluate_maskrcnn(
     if max_images is not None:
         image_ids = image_ids[:max_images]
 
-    predictor = MaskRCNNPredictor(weights_path, config)
+    predictor = MaskRCNNPredictor(weights_path, config, score_threshold=score_threshold)
     predictions, ground_truths = _collect_detections(coco, image_ids, image_dir, predictor)
 
     class_names = _class_names(config)
@@ -78,6 +79,7 @@ def evaluate_maskrcnn(
         "prediction_count": len(predictions),
         "ground_truth_count": len(ground_truths),
         "iou_threshold": iou_threshold,
+        "score_threshold": predictor.score_threshold,
         "class_names": class_names + ["background"],
         "detection_metrics": detection_metrics,
         "confusion_matrix": confusion["matrix"].tolist(),
@@ -198,6 +200,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--test-root", default=None)
     parser.add_argument("--output-dir", default="outputs/reports")
     parser.add_argument("--max-images", type=int, default=None)
+    parser.add_argument("--score-threshold", type=float, default=None)
     return parser.parse_args(argv)
 
 
@@ -214,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         test_root=args.test_root,
         output_dir=args.output_dir,
         max_images=args.max_images,
+        score_threshold=args.score_threshold,
     )
 
     summary = report["confusion_summary"]

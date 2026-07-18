@@ -43,9 +43,12 @@ class MaskRCNNPredictor:
         detector_builder: Callable[[Any, str, str], Any] | None = None,
         inference_func: Callable[[Any, np.ndarray], Any] | None = None,
         base_config_loader: Callable[[], Any] | None = None,
+        score_threshold: float | None = None,
     ) -> None:
         mrcnn = config["maskrcnn"]
-        self.score_threshold = mrcnn["score_threshold"]
+        self.score_threshold = (
+            float(score_threshold) if score_threshold is not None else mrcnn["score_threshold"]
+        )
         self.class_names = _class_names(config)
 
         # real mmdet functions unless a test hands us fakes
