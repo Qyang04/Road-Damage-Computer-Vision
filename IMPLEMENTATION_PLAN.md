@@ -304,7 +304,7 @@ yolov11:
   epochs:         50
   batch_size:     16
   imgsz:          640
-  lr0:            0.01              # initial learning rate
+  lr0:            0.001             # stable AdamW fine-tuning rate after B4 attempt 1
   lrf:            0.01              # final lr = lr0 * lrf
   optimizer:      AdamW
   cos_lr:         true              # cosine LR scheduler

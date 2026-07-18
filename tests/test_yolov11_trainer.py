@@ -34,7 +34,7 @@ def test_build_training_args_uses_locked_yolov11_config() -> None:
         "epochs": 50,
         "imgsz": 640,
         "batch": 16,
-        "lr0": 0.01,
+        "lr0": 0.001,
         "lrf": 0.01,
         "optimizer": "AdamW",
         "cos_lr": True,
