@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_yolov11_run import validate_yolov11_run
+from scripts.check_yolov11_run import main, validate_yolov11_run
 
 
 def test_validate_yolov11_run_accepts_complete_run(tmp_path: Path) -> None:
@@ -17,6 +17,7 @@ def test_validate_yolov11_run_accepts_complete_run(tmp_path: Path) -> None:
     assert summary == {
         "run_dir": str(run_dir),
         "epoch": 50,
+        "configured_epochs": 50,
         "mask_map50": 0.6123,
         "mask_map50_95": 0.4111,
         "mask_precision": 0.72,
@@ -45,7 +46,41 @@ def test_validate_yolov11_run_rejects_missing_mask_metric_column(
         validate_yolov11_run(run_dir)
 
 
-def _write_run_dir(root: Path) -> Path:
+def test_validate_yolov11_run_rejects_missing_training_args(tmp_path: Path) -> None:
+    run_dir = _write_run_dir(tmp_path)
+    (run_dir / "args.yaml").unlink()
+
+    with pytest.raises(FileNotFoundError, match="args.yaml"):
+        validate_yolov11_run(run_dir)
+
+
+def test_validate_yolov11_run_rejects_args_without_epochs(tmp_path: Path) -> None:
+    run_dir = _write_run_dir(tmp_path)
+    (run_dir / "args.yaml").write_text("model: yolo11m-seg.pt\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="epochs setting"):
+        validate_yolov11_run(run_dir)
+
+
+def test_check_yolov11_run_cli_prints_epoch_configuration(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run_dir = _write_run_dir(tmp_path)
+
+    assert main(["--run-dir", str(run_dir)]) == 0
+
+    output = capsys.readouterr().out
+    assert "epoch=50 configured_epochs=50" in output
+    assert "mask_mAP50=0.6123" in output
+
+
+def _write_run_dir(
+    root: Path,
+    *,
+    epoch: int = 50,
+    configured_epochs: int = 50,
+) -> Path:
     run_dir = root / "road_damage_seg"
     weights_dir = run_dir / "weights"
     weights_dir.mkdir(parents=True)
@@ -57,12 +92,16 @@ def _write_run_dir(root: Path) -> Path:
     ):
         (run_dir / relative_path).write_bytes(b"artifact")
 
+    (run_dir / "args.yaml").write_text(
+        f"epochs: {configured_epochs}\n",
+        encoding="utf-8",
+    )
+
     (run_dir / "results.csv").write_text(
         (
             "epoch,metrics/mAP50(M),metrics/mAP50-95(M),"
             "metrics/precision(M),metrics/recall(M)\n"
-            "49,0.5000,0.3000,0.6000,0.5500\n"
-            "50,0.6123,0.4111,0.7200,0.6800\n"
+            f"{epoch},0.6123,0.4111,0.7200,0.6800\n"
         ),
         encoding="utf-8",
     )
