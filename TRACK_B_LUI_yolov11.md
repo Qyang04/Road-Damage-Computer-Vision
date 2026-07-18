@@ -7,6 +7,47 @@
 
 ---
 
+## Current implementation status
+
+Updated after the Track B implementation pass:
+
+- B1 stub conversion is implemented and tested in `src/data/coco_to_yolo.py`.
+- B1 real CP1 conversion is implemented through `prepare_yolo_split_dataset()`.
+  It converts Track A's `data/splits/{train,val,test}/annotations.json` files
+  into YOLO `labels/` folders and writes `data/splits/dataset.yaml`.
+- B2/B4 training is wired through `src/models/yolov11/training_cli.py`.
+  Use `--prepare-only` to verify real labels before launching the long GPU run.
+- B3 predictor is implemented in `src/models/yolov11/predictor.py` and returns
+  `DetectionResult` objects with `severity={}` for Track D.
+- B4/B5 verification gates now exist:
+  `scripts/check_yolo_dataset.py`, `scripts/check_yolov11_run.py`,
+  `scripts/track_b_status.py`, and `src/models/yolov11/spot_check.py`.
+- Local status is not complete yet: the real CP1 split is missing locally, and
+  the local YOLO run is only a 3-epoch stub/plumbing run, not the real 50-epoch
+  B4 result.
+
+Recommended one-step-at-a-time command order after Track A dataset build on HPC:
+
+```bash
+python scripts/track_b_status.py
+bash scripts/run_training_yolo.sh --mode real --prepare-only
+python scripts/check_yolo_dataset.py --dataset-yaml data/splits/dataset.yaml
+bash scripts/run_training_yolo.sh --mode real --device 0
+python scripts/check_yolov11_run.py --run-dir runs/yolov11/road_damage_seg
+python -m src.models.yolov11.spot_check --max-images 10
+```
+
+Expected final Track B handoff evidence:
+
+- `data/splits/dataset.yaml`
+- `data/splits/{train,val,test}/labels/*.txt`
+- `runs/yolov11/road_damage_seg/weights/best.pt`
+- `runs/yolov11/road_damage_seg/results.csv`
+- `outputs/yolov11_spot_check/summary.json`
+- `outputs/yolov11_spot_check/*_spot_check.jpg`
+
+---
+
 ## B1 — COCO → YOLO-seg Conversion + dataset.yaml
 
 Build and test this against **`data/stub/instances.json`** first.
@@ -183,9 +224,11 @@ Training 50 epochs on ~14,000 images will take hours. Don't idle:
 
 ## Track B summary checklist
 
-- [ ] B1: stub COCO → YOLO-seg conversion verified by hand-checking one label file
-- [ ] B2a: stub plumbing run completes without error (accuracy irrelevant)
-- [ ] B3: predictor returns `list[DetectionResult]` with `severity={}`, matches Day-0 schema exactly
-- [ ] **CP1 trigger received** → regenerate real `dataset.yaml`, launch B4 real training in background
+- [x] B1: stub COCO → YOLO-seg conversion implemented and covered by tests
+- [x] B1 real CP1 path: Track A COCO splits convert into YOLO labels + `dataset.yaml`
+- [x] B2a: stub plumbing path implemented; local run evidence is only 3 epochs, accuracy irrelevant
+- [x] B3: predictor returns `list[DetectionResult]` with `severity={}`, matches Day-0 schema exactly
+- [ ] **CP1 trigger received locally/on HPC** → run `--prepare-only`, then `check_yolo_dataset.py`
 - [ ] B4: `runs/yolov11/road_damage_seg/weights/best.pt` exists
-- [ ] B5: visual spot-check done, hand off to Track D at **CP2**
+- [ ] B4 verification: `check_yolov11_run.py` reports expected real-training epoch/metrics
+- [ ] B5: visual spot-check done, summary/previews saved, hand off to Track D at **CP2**

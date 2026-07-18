@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 import yaml
 
-from src.data.coco_to_yolo import prepare_yolo_stub_dataset
+from src.data.coco_to_yolo import prepare_yolo_split_dataset, prepare_yolo_stub_dataset
 from src.models.yolov11.trainer import DEFAULT_DATASET_YAML, train, train_stub
 
 
@@ -19,6 +19,7 @@ def main(
     argv: list[str] | None = None,
     *,
     prepare_stub_dataset_func: Callable[..., Path] = prepare_yolo_stub_dataset,
+    prepare_split_dataset_func: Callable[..., Path] = prepare_yolo_split_dataset,
     train_func: Callable[..., Any] = train,
     train_stub_func: Callable[..., Any] = train_stub,
 ) -> int:
@@ -27,6 +28,7 @@ def main(
     run_from_args(
         argv,
         prepare_stub_dataset_func=prepare_stub_dataset_func,
+        prepare_split_dataset_func=prepare_split_dataset_func,
         train_func=train_func,
         train_stub_func=train_stub_func,
     )
@@ -37,6 +39,7 @@ def run_from_args(
     argv: list[str] | None = None,
     *,
     prepare_stub_dataset_func: Callable[..., Path] = prepare_yolo_stub_dataset,
+    prepare_split_dataset_func: Callable[..., Path] = prepare_yolo_split_dataset,
     train_func: Callable[..., Any] = train,
     train_stub_func: Callable[..., Any] = train_stub,
 ) -> Any:
@@ -48,6 +51,8 @@ def run_from_args(
     )
 
     if args.mode == "stub":
+        if args.prepare_only:
+            raise ValueError("--prepare-only is only valid with --mode real")
         prepare_stub_dataset_func(
             config["paths"]["data_stub"],
             dataset_yaml_path.parent,
@@ -62,10 +67,13 @@ def run_from_args(
             device_override=args.device,
         )
 
-    if not dataset_yaml_path.is_file():
-        raise FileNotFoundError(
-            f"CP1 real dataset is not ready: expected {dataset_yaml_path}"
-        )
+    prepare_split_dataset_func(
+        config["paths"]["data_splits"],
+        _class_names(config),
+        dataset_yaml_path,
+    )
+    if args.prepare_only:
+        return dataset_yaml_path
 
     return train_func(
         config,
@@ -92,6 +100,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--device",
         default=None,
         help="Optional Ultralytics device override, e.g. cpu or 0.",
+    )
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="For --mode real, generate YOLO labels/dataset.yaml and exit before training.",
     )
     return parser.parse_args(argv)
 
