@@ -13,8 +13,11 @@ from typing import Any
 
 
 SCHEMA_VERSION = "1.0"
+MIT_BACKBONE_MODULE = "src.models.mit_mask2former.backbone"
 PACKAGE_IMPORTS = (
     ("setuptools", "pkg_resources"),
+    ("ftfy", "ftfy"),
+    ("regex", "regex"),
     ("torch", "torch"),
     ("torchvision", "torchvision"),
     ("mmcv", "mmcv"),
@@ -77,6 +80,8 @@ def check_environment(
                 compatible,
                 f"observed {observed}; required {requirement}",
             )
+
+    _import_optional(MIT_BACKBONE_MODULE, import_module, checks)
 
     lite_version = _get_distribution_version("mmcv-lite", distribution_version)
     full_mmcv_present = "mmcv" in versions
@@ -306,6 +311,16 @@ def _version_is_compatible(distribution: str, version: str) -> tuple[bool, str]:
             (70, 3, 0),
             (82, 0, 0),
             ">=70.3.0,<82.0.0 (pkg_resources required)",
+        ),
+        "ftfy": (
+            None,
+            None,
+            "installed; required by MMSegmentation 1.2.2 model imports",
+        ),
+        "regex": (
+            None,
+            None,
+            "installed; required by MMSegmentation 1.2.2 model imports",
         ),
         "torch": (None, None, "installed; validated by CUDA operator smoke"),
         "torchvision": (None, None, "installed; validated with the PyTorch environment"),

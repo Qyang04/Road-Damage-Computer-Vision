@@ -342,6 +342,8 @@ def test_dedicated_requirements_lock_keeps_verified_stack_separate() -> None:
         "torch==2.1.0+cu121",
         "torchvision==0.16.0+cu121",
         "setuptools==70.3.0",
+        "ftfy==6.2.3",
+        "regex==2024.5.15",
         "mmcv==2.1.0",
         "mmengine==0.10.4",
         "mmdet==3.3.0",
