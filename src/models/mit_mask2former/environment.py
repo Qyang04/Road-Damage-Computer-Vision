@@ -18,6 +18,7 @@ PACKAGE_IMPORTS = (
     ("setuptools", "pkg_resources"),
     ("ftfy", "ftfy"),
     ("regex", "regex"),
+    ("wcwidth", "wcwidth"),
     ("torch", "torch"),
     ("torchvision", "torchvision"),
     ("mmcv", "mmcv"),
@@ -54,6 +55,19 @@ def check_environment(
         resolved_python[:2] == (3, 11),
         f"observed {_format_version(resolved_python)}; required 3.11.x",
     )
+
+    try:
+        dependency_evidence = run_pip_check()
+    except Exception as exc:
+        _append_check(checks, "pip.check", False, _error_text(exc))
+    else:
+        _append_check(
+            checks,
+            "pip.check",
+            True,
+            "pip reports no broken requirements",
+            evidence=dependency_evidence,
+        )
 
     for distribution, module_name in PACKAGE_IMPORTS:
         try:
@@ -234,6 +248,25 @@ def query_nvidia_smi() -> dict[str, str | None]:
     return {"name": name, "driver_version": driver_version}
 
 
+def run_pip_check() -> dict[str, object]:
+    """Run pip's installed-distribution consistency check."""
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "pip", "check"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    output = "\n".join(
+        part.strip() for part in (completed.stdout, completed.stderr) if part.strip()
+    )
+    if completed.returncode != 0:
+        detail = output or f"pip check exited with code {completed.returncode}"
+        raise RuntimeError(detail)
+    return {"returncode": completed.returncode, "output": output}
+
+
 def run_deformable_attention_smoke(
     torch_module: Any,
     attention_type: Any,
@@ -312,15 +345,16 @@ def _version_is_compatible(distribution: str, version: str) -> tuple[bool, str]:
             (82, 0, 0),
             ">=70.3.0,<82.0.0 (pkg_resources required)",
         ),
-        "ftfy": (
-            None,
-            None,
-            "installed; required by MMSegmentation 1.2.2 model imports",
-        ),
+        "ftfy": ((6, 3, 1), (6, 3, 2), "6.3.1 (compatible with current wcwidth)"),
         "regex": (
             None,
             None,
             "installed; required by MMSegmentation 1.2.2 model imports",
+        ),
+        "wcwidth": (
+            (0, 3, 5),
+            (1, 0, 0),
+            ">=0.3.5,<1.0.0 (compatible with PrettyTable 3.18.0)",
         ),
         "torch": (None, None, "installed; validated by CUDA operator smoke"),
         "torchvision": (None, None, "installed; validated with the PyTorch environment"),

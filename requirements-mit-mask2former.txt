@@ -1,8 +1,8 @@
 # Dedicated MiT-Mask2Former engineering environment.
 # Keep separate from requirements.txt: Track B remains on PyTorch 2.3.0.
 # Verified on Python 3.11.15, NVIDIA L4, CUDA 12.1, and driver 570.172.08.
-# Regenerate evidence hashes after applying this lock; the initial evidence was
-# superseded when the missing pkg_resources dependency was found.
+# Regenerate evidence hashes after applying this lock; earlier evidence was
+# superseded by environment-gate dependency corrections.
 
 --extra-index-url https://download.pytorch.org/whl/cu121
 --find-links https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html
@@ -13,8 +13,9 @@ setuptools==70.3.0
 
 # MMSegmentation 1.2.2 imports its tokenizer utilities while loading models.
 # These are its official multimodal extras, but that import path requires them.
-ftfy==6.2.3
+ftfy==6.3.1
 regex==2024.5.15
+wcwidth==0.8.2
 
 # Framework stack
 torch==2.1.0+cu121

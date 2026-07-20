@@ -7,6 +7,8 @@ import subprocess
 from importlib.metadata import PackageNotFoundError
 from types import SimpleNamespace
 
+import pytest  # type: ignore[reportMissingImports]
+
 from scripts.check_mit_mask2former_env import main
 from src.models.mit_mask2former import environment
 from src.models.mit_mask2former.environment import (
@@ -18,8 +20,9 @@ from src.models.mit_mask2former.environment import (
 
 VERSIONS = {
     "setuptools": "70.3.0",
-    "ftfy": "6.2.3",
+    "ftfy": "6.3.1",
     "regex": "2024.5.15",
+    "wcwidth": "0.8.2",
     "torch": "2.3.0",
     "torchvision": "0.18.0",
     "mmcv": "2.1.0",
@@ -27,6 +30,7 @@ VERSIONS = {
     "mmdet": "3.3.0",
     "mmsegmentation": "1.2.2",
 }
+REAL_RUN_PIP_CHECK = environment.run_pip_check
 
 
 class FakeCuda:
@@ -70,6 +74,7 @@ def _importer(*, cuda: FakeCuda | None = None, missing: set[str] | None = None):
         "pkg_resources": SimpleNamespace(),
         "ftfy": SimpleNamespace(),
         "regex": SimpleNamespace(),
+        "wcwidth": SimpleNamespace(),
         "torch": torch_module,
         "torchvision": SimpleNamespace(),
         "mmcv": SimpleNamespace(),
@@ -94,6 +99,16 @@ def _check(report: dict[str, object], name: str) -> dict[str, object]:
     checks = report["checks"]
     assert isinstance(checks, list)
     return next(check for check in checks if check["name"] == name)
+
+
+@pytest.fixture(autouse=True)
+def _stub_clean_pip_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        environment,
+        "run_pip_check",
+        lambda: {"returncode": 0, "output": "No broken requirements found."},
+        raising=False,
+    )
 
 
 def test_environment_gate_passes_supported_full_mmcv_l4_stack() -> None:
@@ -189,6 +204,45 @@ def test_environment_gate_fails_when_mmseg_tokenizer_dependencies_are_missing() 
         missing_import = _check(report, f"import.{module_name}")
         assert missing_import["status"] == "fail"
         assert missing_import["detail"] == f"ModuleNotFoundError: {module_name}"
+
+
+def test_environment_gate_rejects_tokenizer_dependency_conflict() -> None:
+    report = check_environment(
+        import_module=_importer(),
+        distribution_version=_version_lookup(
+            {"ftfy": "6.2.3", "wcwidth": "0.2.14"}
+        ),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    assert _check(report, "version.ftfy")["status"] == "fail"
+    assert _check(report, "version.wcwidth")["status"] == "fail"
+
+
+def test_environment_gate_fails_when_pip_check_reports_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken_pip_check() -> dict[str, object]:
+        raise RuntimeError(
+            "prettytable requires wcwidth>=0.3.5, but wcwidth 0.2.14 is installed"
+        )
+
+    monkeypatch.setattr(environment, "run_pip_check", broken_pip_check)
+    report = check_environment(
+        import_module=_importer(),
+        distribution_version=_version_lookup(),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    dependency_check = _check(report, "pip.check")
+    assert dependency_check["status"] == "fail"
+    assert "prettytable requires wcwidth>=0.3.5" in str(dependency_check["detail"])
 
 
 def test_environment_gate_fails_when_project_backbone_import_is_broken() -> None:
@@ -346,6 +400,38 @@ def test_nvidia_smi_query_returns_diagnostic_instead_of_raising(monkeypatch) -> 
     assert evidence["name"] is None
     assert evidence["driver_version"] is None
     assert "CalledProcessError" in str(evidence["error"])
+
+
+def test_pip_check_runner_returns_clean_dependency_evidence(monkeypatch) -> None:
+    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        assert command[-3:] == ["-m", "pip", "check"]
+        assert kwargs["check"] is False
+        return SimpleNamespace(
+            returncode=0,
+            stdout="No broken requirements found.\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", fake_run)
+
+    assert REAL_RUN_PIP_CHECK() == {
+        "returncode": 0,
+        "output": "No broken requirements found.",
+    }
+
+
+def test_pip_check_runner_rejects_dependency_conflicts(monkeypatch) -> None:
+    def fake_run(*args: object, **kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            returncode=1,
+            stdout="prettytable requires wcwidth>=0.3.5\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", fake_run)
+
+    with pytest.raises(RuntimeError, match="prettytable requires wcwidth>=0.3.5"):
+        REAL_RUN_PIP_CHECK()
 
 
 class FakeTensor:
