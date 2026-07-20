@@ -22,6 +22,10 @@
 - Dataset sequence: use the current CP1 dataset first for bounded architecture,
   plumbing, overfit, and runtime validation; replace it with a separately
   verified instance-segmentation dataset before scientific training or claims.
+- Execution decision (2026-07-20): acquisition and verification of the Stage B
+  dataset are deferred. Continue E1 and bounded E2 engineering with the current
+  CP1 dataset only; Phase 4, full-baseline training, ablations, and scientific
+  comparison remain blocked until the Stage B quality gate is revisited.
 
 This document is implementation guidance. It does not modify the locked Day-0
 contracts, rewrite completed Track A-D results, or claim that the proposed model
