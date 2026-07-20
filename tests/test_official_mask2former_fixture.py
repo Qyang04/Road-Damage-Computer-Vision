@@ -263,6 +263,7 @@ def test_dedicated_requirements_lock_keeps_verified_stack_separate() -> None:
     for pin in (
         "torch==2.1.0+cu121",
         "torchvision==0.16.0+cu121",
+        "setuptools==70.3.0",
         "mmcv==2.1.0",
         "mmengine==0.10.4",
         "mmdet==3.3.0",

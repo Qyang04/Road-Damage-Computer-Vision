@@ -17,6 +17,7 @@ from src.models.mit_mask2former.environment import (
 
 
 VERSIONS = {
+    "setuptools": "70.3.0",
     "torch": "2.3.0",
     "torchvision": "0.18.0",
     "mmcv": "2.1.0",
@@ -64,6 +65,7 @@ def _importer(*, cuda: FakeCuda | None = None, missing: set[str] | None = None):
         get_compiling_cuda_version=lambda: "12.1",
     )
     modules = {
+        "pkg_resources": SimpleNamespace(),
         "torch": torch_module,
         "torchvision": SimpleNamespace(),
         "mmcv": SimpleNamespace(),
@@ -145,6 +147,36 @@ def test_environment_gate_reports_all_missing_modules_without_import_crash() -> 
     assert _check(report, "mmcv_compiled_ops")["status"] == "fail"
     assert _check(report, "deformable_attention_cuda")["status"] == "fail"
     assert smoke_called is False
+
+
+def test_environment_gate_fails_when_pkg_resources_is_unavailable() -> None:
+    report = check_environment(
+        import_module=_importer(missing={"pkg_resources"}),
+        distribution_version=_version_lookup(),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    missing_import = _check(report, "import.pkg_resources")
+    assert missing_import["status"] == "fail"
+    assert missing_import["detail"] == "ModuleNotFoundError: pkg_resources"
+
+
+def test_environment_gate_rejects_setuptools_after_pkg_resources_removal() -> None:
+    report = check_environment(
+        import_module=_importer(),
+        distribution_version=_version_lookup({"setuptools": "82.0.0"}),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    version_check = _check(report, "version.setuptools")
+    assert version_check["status"] == "fail"
+    assert ">=70.3.0,<82.0.0" in str(version_check["detail"])
 
 
 def test_environment_gate_reports_openmmlab_version_assertion_without_crash() -> None:
