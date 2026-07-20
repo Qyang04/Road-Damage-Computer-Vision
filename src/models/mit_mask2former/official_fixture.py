@@ -121,6 +121,7 @@ def run_official_mask2former_fixture(
 
     torch_module.manual_seed(42)
     if is_cuda:
+        torch_module.cuda.init()
         torch_module.cuda.manual_seed_all(42)
         torch_module.cuda.reset_peak_memory_stats(device_object)
 
