@@ -10,9 +10,7 @@ from mmseg.models.backbones import (  # type: ignore[reportMissingImports]
     MixVisionTransformer,
 )
 
-
-MIT_B0_OUTPUT_CHANNELS = (32, 64, 160, 256)
-MIT_OUTPUT_STRIDES = (4, 8, 16, 32)
+from .contracts import MIT_B0_OUTPUT_CHANNELS, MIT_OUTPUT_STRIDES
 
 
 @MODELS.register_module()
