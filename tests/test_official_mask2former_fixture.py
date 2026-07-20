@@ -124,6 +124,55 @@ class FakeModel(torch.nn.Module):
         }
 
 
+class CudaCallRecorder:
+    """CUDA-shaped test double that enforces allocator initialization order."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def is_available(self) -> bool:
+        return True
+
+    def init(self) -> None:
+        self.calls.append("init")
+
+    def manual_seed_all(self, seed: int) -> None:
+        assert seed == 42
+        self.calls.append("manual_seed_all")
+
+    def reset_peak_memory_stats(self, device: object) -> None:
+        if "init" not in self.calls:
+            raise RuntimeError("Invalid device argument 0: did you call init?")
+        self.calls.append("reset_peak_memory_stats")
+
+    def synchronize(self, device: object) -> None:
+        self.calls.append("synchronize")
+
+    def max_memory_allocated(self, device: object) -> int:
+        self.calls.append("max_memory_allocated")
+        return 2 * 1024**2
+
+
+class TorchCudaProxy:
+    """Use real CPU tensors while exercising the fixture's CUDA control flow."""
+
+    def __init__(self) -> None:
+        self.cuda = CudaCallRecorder()
+
+    def device(self, name: str) -> torch.device:
+        assert name == "cuda:0"
+        return torch.device("cpu")
+
+    def manual_seed(self, seed: int) -> torch.Generator:
+        return torch.manual_seed(seed)
+
+    def is_tensor(self, value: object) -> bool:
+        return torch.is_tensor(value)
+
+    def isfinite(self, value: torch.Tensor) -> torch.Tensor:
+        return torch.isfinite(value)
+
+
 def test_official_fixture_builds_offline_and_backpropagates(tmp_path: Path) -> None:
     source = tmp_path / "mask2former_r50.py"
     source.write_bytes(b"# official config fixture\n")
@@ -194,6 +243,35 @@ def test_official_fixture_builds_offline_and_backpropagates(tmp_path: Path) -> N
     built_backbone = built_configs[0]["backbone"]
     assert isinstance(built_backbone, dict)
     assert built_backbone["init_cfg"] is None
+
+
+def test_cuda_fixture_initializes_allocator_before_reset(tmp_path: Path) -> None:
+    source = tmp_path / "mask2former_r50.py"
+    source.write_bytes(b"# official config fixture\n")
+    torch_proxy = TorchCudaProxy()
+
+    runtime = FixtureRuntime(
+        torch=torch_proxy,
+        load_config=lambda reference: _official_config(str(source)),
+        build_model=lambda config: FakeModel(),
+        make_inputs=lambda **kwargs: {
+            "inputs": torch.zeros((1, 3, 128, 128)),
+            "data_samples": [object()],
+        },
+        register_modules=lambda: None,
+    )
+
+    report = run_official_mask2former_fixture(runtime=runtime)
+
+    assert report["status"] == "pass"
+    assert report["peak_vram_mib"] == 2.0
+    assert torch_proxy.cuda.calls == [
+        "init",
+        "manual_seed_all",
+        "reset_peak_memory_stats",
+        "synchronize",
+        "max_memory_allocated",
+    ]
 
 
 def test_fixture_cli_prints_json_and_returns_success(capsys) -> None:
