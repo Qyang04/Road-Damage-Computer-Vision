@@ -1,0 +1,28 @@
+# Dedicated MiT-Mask2Former engineering environment.
+# Keep separate from requirements.txt: Track B remains on PyTorch 2.3.0.
+# Verified on Python 3.11.15, NVIDIA L4, CUDA 12.1, and driver 570.172.08.
+# Environment report SHA-256: 9e4ad504c3693677f7a1b1682fe03c51dcb582c91a1426f55c9da4ba4eb5e9bb
+# pip freeze SHA-256: 3b7dbd7e9910e8ff568d4e5a0804526c2c28b983548aa6eb8aed24e6372c5e3d
+
+--extra-index-url https://download.pytorch.org/whl/cu121
+--find-links https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html
+--only-binary=mmcv
+
+# Framework stack
+torch==2.1.0+cu121
+torchvision==0.16.0+cu121
+mmcv==2.1.0
+mmengine==0.10.4
+mmdet==3.3.0
+mmsegmentation==1.2.2
+
+# Direct project dependencies exercised by the fixture and dataset path
+numpy==1.26.4
+opencv-python==4.10.0.84
+Pillow==10.4.0
+pycocotools==2.0.8
+shapely==2.0.5
+scipy==1.13.1
+matplotlib==3.9.0
+pyyaml==6.0.1
+tqdm==4.66.4
