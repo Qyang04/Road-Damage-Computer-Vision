@@ -1,12 +1,15 @@
 # Dedicated MiT-Mask2Former engineering environment.
 # Keep separate from requirements.txt: Track B remains on PyTorch 2.3.0.
 # Verified on Python 3.11.15, NVIDIA L4, CUDA 12.1, and driver 570.172.08.
-# Environment report SHA-256: 9e4ad504c3693677f7a1b1682fe03c51dcb582c91a1426f55c9da4ba4eb5e9bb
-# pip freeze SHA-256: 3b7dbd7e9910e8ff568d4e5a0804526c2c28b983548aa6eb8aed24e6372c5e3d
+# Regenerate evidence hashes after applying this lock; the initial evidence was
+# superseded when the missing pkg_resources dependency was found.
 
 --extra-index-url https://download.pytorch.org/whl/cu121
 --find-links https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html
 --only-binary=mmcv
+
+# MMEngine 0.10.4 still imports pkg_resources through its package hub.
+setuptools==70.3.0
 
 # Framework stack
 torch==2.1.0+cu121
