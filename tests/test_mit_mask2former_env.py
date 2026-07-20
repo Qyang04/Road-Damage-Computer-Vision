@@ -18,6 +18,8 @@ from src.models.mit_mask2former.environment import (
 
 VERSIONS = {
     "setuptools": "70.3.0",
+    "ftfy": "6.2.3",
+    "regex": "2024.5.15",
     "torch": "2.3.0",
     "torchvision": "0.18.0",
     "mmcv": "2.1.0",
@@ -66,6 +68,8 @@ def _importer(*, cuda: FakeCuda | None = None, missing: set[str] | None = None):
     )
     modules = {
         "pkg_resources": SimpleNamespace(),
+        "ftfy": SimpleNamespace(),
+        "regex": SimpleNamespace(),
         "torch": torch_module,
         "torchvision": SimpleNamespace(),
         "mmcv": SimpleNamespace(),
@@ -73,6 +77,9 @@ def _importer(*, cuda: FakeCuda | None = None, missing: set[str] | None = None):
         "mmengine": SimpleNamespace(),
         "mmdet": SimpleNamespace(),
         "mmseg": SimpleNamespace(),
+        "src.models.mit_mask2former.backbone": SimpleNamespace(
+            MiTB0Backbone=object
+        ),
     }
 
     def import_module(name: str):
@@ -118,6 +125,10 @@ def test_environment_gate_passes_supported_full_mmcv_l4_stack() -> None:
         "mmcv_cuda_compiler": "12.1",
     }
     assert _check(report, "mmcv_compiled_ops")["status"] == "pass"
+    assert (
+        _check(report, "import.src.models.mit_mask2former.backbone")["status"]
+        == "pass"
+    )
     assert _check(report, "deformable_attention_cuda")["evidence"] == {
         "output_shape": [1, 2, 8],
         "finite_gradients": True,
@@ -162,6 +173,38 @@ def test_environment_gate_fails_when_pkg_resources_is_unavailable() -> None:
     missing_import = _check(report, "import.pkg_resources")
     assert missing_import["status"] == "fail"
     assert missing_import["detail"] == "ModuleNotFoundError: pkg_resources"
+
+
+def test_environment_gate_fails_when_mmseg_tokenizer_dependencies_are_missing() -> None:
+    report = check_environment(
+        import_module=_importer(missing={"ftfy", "regex"}),
+        distribution_version=_version_lookup(),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    for module_name in ("ftfy", "regex"):
+        missing_import = _check(report, f"import.{module_name}")
+        assert missing_import["status"] == "fail"
+        assert missing_import["detail"] == f"ModuleNotFoundError: {module_name}"
+
+
+def test_environment_gate_fails_when_project_backbone_import_is_broken() -> None:
+    module_name = "src.models.mit_mask2former.backbone"
+    report = check_environment(
+        import_module=_importer(missing={module_name}),
+        distribution_version=_version_lookup(),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    failed_import = _check(report, f"import.{module_name}")
+    assert failed_import["status"] == "fail"
+    assert failed_import["detail"] == f"ModuleNotFoundError: {module_name}"
 
 
 def test_environment_gate_rejects_setuptools_after_pkg_resources_removal() -> None:

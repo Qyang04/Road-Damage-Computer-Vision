@@ -11,6 +11,11 @@
 # MMEngine 0.10.4 still imports pkg_resources through its package hub.
 setuptools==70.3.0
 
+# MMSegmentation 1.2.2 imports its tokenizer utilities while loading models.
+# These are its official multimodal extras, but that import path requires them.
+ftfy==6.2.3
+regex==2024.5.15
+
 # Framework stack
 torch==2.1.0+cu121
 torchvision==0.16.0+cu121
