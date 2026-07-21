@@ -25,6 +25,25 @@ class FakeConfig(dict[str, Any]):
         self.filename = str(filename)
 
 
+class FakeMMEngineConfig:
+    """Minimal non-Mapping wrapper matching MMEngine Config's used surface."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self._config = config
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._config.get(key, default)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._config[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._config[key] = value
+
+    def items(self) -> Any:
+        return self._config.items()
+
+
 def _official_config(tmp_path: Path) -> FakeConfig:
     source = tmp_path / "official_mask2former.py"
     source.write_text("# official config fixture\n", encoding="utf-8")
@@ -299,6 +318,29 @@ def test_build_overfit_config_locks_plain_fp32_training(tmp_path: Path) -> None:
     assert evidence["known_limitation"] == (
         "CP1 masks are engineering-only box-like targets."
     )
+
+
+def test_build_overfit_config_accepts_mmengine_config_wrapper(
+    tmp_path: Path,
+) -> None:
+    spec, manifest = _write_subset(tmp_path / "dataset")
+    checkpoint = tmp_path / "mit_b0.pth"
+    checkpoint.write_bytes(b"pretrained")
+    official_config = FakeMMEngineConfig(dict(_official_config(tmp_path)))
+
+    config, _ = build_overfit_training_config(
+        official_config,
+        _project_config(),
+        spec,
+        manifest_path=manifest,
+        pretrained_checkpoint=checkpoint,
+        work_dir=tmp_path / "run",
+        checkpoint_verifier=_checkpoint_verifier,
+    )
+
+    assert isinstance(config, FakeMMEngineConfig)
+    assert config["model"]["backbone"]["type"] == "MiTB0Backbone"
+    assert config["train_cfg"]["max_iters"] == 1000
 
 
 def test_smoke_override_shrinks_intervals_without_changing_defaults(

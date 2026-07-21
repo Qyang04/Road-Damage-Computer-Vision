@@ -10,7 +10,7 @@ import importlib
 import json
 import platform
 import pprint
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 import subprocess
 import sys
@@ -40,8 +40,8 @@ CheckpointVerifier = Callable[[Path], Mapping[str, object]]
 class TrainingRuntime:
     """Injectable OpenMMLab runner boundary for local unit verification."""
 
-    load_config: Callable[[str], Mapping[str, Any]]
-    build_runner: Callable[[MutableMapping[str, Any]], Any]
+    load_config: Callable[[str], Any]
+    build_runner: Callable[[Any], Any]
 
 
 def execute_overfit_run(
@@ -151,7 +151,7 @@ def execute_overfit_run(
 
 
 def build_overfit_training_config(
-    official_config: Mapping[str, Any],
+    official_config: Any,
     project_config: Mapping[str, Any],
     spec: InstanceDatasetSpec,
     *,
@@ -161,7 +161,7 @@ def build_overfit_training_config(
     max_iters_override: int | None = None,
     resume: bool = False,
     checkpoint_verifier: CheckpointVerifier = verify_mit_b0_checkpoint_file,
-) -> tuple[MutableMapping[str, Any], dict[str, object]]:
+) -> tuple[Any, dict[str, object]]:
     """Build the plain, FP32, engineering-only 20-image overfit config."""
 
     settings = _locked_settings(project_config)
@@ -192,7 +192,7 @@ def build_overfit_training_config(
     checkpoint_interval = min(settings["checkpoint_interval"], max_iters)
     work_path = Path(work_dir).expanduser().resolve()
 
-    config = _mutable_mapping(copy.deepcopy(official_config), "official config copy")
+    config = _config_copy(official_config)
     model_config, architecture = prepare_mit_b0_mask2former_config(
         config,
         training_image_size=image_size,
@@ -452,10 +452,13 @@ def _mapping(value: Any, name: str) -> Mapping[str, Any]:
     return value
 
 
-def _mutable_mapping(value: Any, name: str) -> MutableMapping[str, Any]:
-    if not isinstance(value, MutableMapping):
-        raise ValueError(f"{name} must be a mutable mapping")
-    return value
+def _config_copy(value: Any) -> Any:
+    config = copy.deepcopy(value)
+    if not callable(getattr(config, "get", None)) or not hasattr(
+        config, "__setitem__"
+    ):
+        raise ValueError("official config copy must support get and item assignment")
+    return config
 
 
 def _positive_integer(value: Any, name: str) -> int:
@@ -508,7 +511,7 @@ def _checkpoint_iteration(path: Path) -> int:
         return -1
 
 
-def _dump_config(config: MutableMapping[str, Any], path: Path) -> None:
+def _dump_config(config: Any, path: Path) -> None:
     dump = getattr(config, "dump", None)
     if callable(dump):
         dump(str(path))
