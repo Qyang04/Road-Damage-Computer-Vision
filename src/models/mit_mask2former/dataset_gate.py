@@ -221,8 +221,27 @@ def _shape_list(value: Any, label: str) -> list[int]:
     return [int(value[0]), int(value[1])]
 
 
+def _prepare_visualization_sample(
+    data_sample: Any,
+    convert_box_types: Callable[[list[Any]], Sequence[Any]],
+) -> Any:
+    """Copy a sample to CPU and apply MMDetection's box-to-tensor adapter."""
+
+    cpu_method = getattr(data_sample, "cpu", None)
+    if not callable(cpu_method):
+        raise RuntimeError("data sample does not support CPU visualization")
+    cpu_sample = cpu_method()
+    converted_samples = convert_box_types([cpu_sample])
+    if not isinstance(converted_samples, Sequence) or len(converted_samples) != 1:
+        raise RuntimeError("box-type conversion did not return one data sample")
+    return converted_samples[0]
+
+
 def _load_runtime() -> DatasetPreviewRuntime:  # pragma: no cover - OpenMMLab adapter
     from mmengine.runner import Runner  # type: ignore[reportMissingImports]
+    from mmdet.models.utils import (  # type: ignore[reportMissingImports]
+        samplelist_boxtype2tensor,
+    )
     from mmdet.registry import DATASETS  # type: ignore[reportMissingImports]
     from mmdet.utils import register_all_modules  # type: ignore[reportMissingImports]
     from mmdet.visualization import (  # type: ignore[reportMissingImports]
@@ -244,7 +263,10 @@ def _load_runtime() -> DatasetPreviewRuntime:  # pragma: no cover - OpenMMLab ad
         if image.shape[2] == 1:
             image = image.repeat(3, axis=2)
         image = image[:, :, ::-1].copy()
-        cpu_sample = data_sample.cpu() if hasattr(data_sample, "cpu") else data_sample
+        cpu_sample = _prepare_visualization_sample(
+            data_sample,
+            samplelist_boxtype2tensor,
+        )
         visualizer = DetLocalVisualizer(name=f"gt-preview-{output_path.stem}")
         visualizer.dataset_meta = dict(dataset_meta)
         visualizer.add_datasample(
