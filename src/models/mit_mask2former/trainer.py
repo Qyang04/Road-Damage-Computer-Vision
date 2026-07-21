@@ -291,7 +291,10 @@ def build_overfit_training_config(
         "window_size": min(10, max_iters),
         "by_epoch": False,
     }
-    config["randomness"] = {"seed": settings["seed"], "deterministic": True}
+    config["randomness"] = {
+        "seed": settings["seed"],
+        "deterministic": settings["strict_determinism"],
+    }
     config["auto_scale_lr"] = {
         "enable": False,
         "base_batch_size": OFFICIAL_BASE_BATCH_SIZE,
@@ -323,6 +326,9 @@ def build_overfit_training_config(
         "learning_rate": settings["learning_rate"],
         "backbone_lr_multiplier": 0.1,
         "amp_enabled": False,
+        "seed": settings["seed"],
+        "strict_determinism_enabled": settings["strict_determinism"],
+        "reproducibility_policy": "seeded_best_effort",
         "resume": bool(resume),
         "topology_loss_enabled": architecture["topology_loss_enabled"],
     }
@@ -335,6 +341,7 @@ def _locked_settings(project_config: Mapping[str, Any]) -> dict[str, Any]:
         "learning_rate": LOCKED_LEARNING_RATE,
         "weight_decay": LOCKED_WEIGHT_DECAY,
         "seed": LOCKED_SEED,
+        "strict_determinism": False,
         "amp": False,
     }
     for key, expected_value in expected.items():
