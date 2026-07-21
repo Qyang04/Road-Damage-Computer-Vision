@@ -341,7 +341,7 @@ def test_dedicated_requirements_lock_keeps_verified_stack_separate() -> None:
     for pin in (
         "torch==2.1.0+cu121",
         "torchvision==0.16.0+cu121",
-        "setuptools==70.3.0",
+        "setuptools==69.5.1",
         "ftfy==6.3.1",
         "regex==2024.5.15",
         "wcwidth==0.8.2",

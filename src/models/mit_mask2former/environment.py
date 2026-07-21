@@ -95,6 +95,7 @@ def check_environment(
                 f"observed {observed}; required {requirement}",
             )
 
+    _import_optional("torch.utils.cpp_extension", import_module, checks)
     _import_optional(MIT_BACKBONE_MODULE, import_module, checks)
 
     lite_version = _get_distribution_version("mmcv-lite", distribution_version)
@@ -341,9 +342,9 @@ def run_deformable_attention_smoke(
 def _version_is_compatible(distribution: str, version: str) -> tuple[bool, str]:
     requirements = {
         "setuptools": (
-            (70, 3, 0),
-            (82, 0, 0),
-            ">=70.3.0,<82.0.0 (pkg_resources required)",
+            (69, 5, 1),
+            (69, 5, 2),
+            "69.5.1 (PyTorch 2.1.0 requires pkg_resources.packaging)",
         ),
         "ftfy": ((6, 3, 1), (6, 3, 2), "6.3.1 (compatible with current wcwidth)"),
         "regex": (
