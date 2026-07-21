@@ -10,6 +10,19 @@ import pytest  # type: ignore[reportMissingImports]
 from src.models.mit_mask2former.training_cli import main
 
 
+def test_training_launcher_sets_cublas_determinism_before_python() -> None:
+    launcher = Path("scripts/run_training_mit_mask2former.sh").read_text(
+        encoding="utf-8"
+    )
+
+    export = 'export CUBLAS_WORKSPACE_CONFIG=":4096:8"'
+    invocation = (
+        '"$PYTHON_BIN" -m src.models.mit_mask2former.training_cli "$@"'
+    )
+    assert export in launcher
+    assert launcher.index(export) < launcher.index(invocation)
+
+
 def test_training_cli_maps_build_arguments_without_starting_training(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
