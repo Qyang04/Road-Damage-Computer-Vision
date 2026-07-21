@@ -19,10 +19,25 @@ OFFICIAL_R50_OUTPUT_CHANNELS = (256, 512, 1024, 2048)
 
 def prepare_mit_b0_mask2former_config(
     config: Mapping[str, Any],
+    *,
+    training_image_size: int = 640,
 ) -> tuple[MutableMapping[str, Any], dict[str, object]]:
     """Replace only the official backbone-facing contract with locked MiT-B0."""
 
+    if training_image_size < 64 or training_image_size % 32:
+        raise ValueError(
+            "training image size must be at least 64 and divisible by 32"
+        )
+
     model_config, _ = prepare_official_model_config(config)
+    data_preprocessor = _mutable_mapping(
+        model_config.get("data_preprocessor"),
+        "data_preprocessor",
+    )
+    batch_augments = data_preprocessor.get("batch_augments")
+    if not isinstance(batch_augments, list) or len(batch_augments) != 1:
+        raise ValueError("official data preprocessor must have one batch augment")
+    batch_pad = _mutable_mapping(batch_augments[0], "batch fixed-size pad")
     head = _mutable_mapping(model_config.get("panoptic_head"), "panoptic_head")
     fusion_head = _mutable_mapping(
         model_config.get("panoptic_fusion_head"),
@@ -52,6 +67,17 @@ def prepare_mit_b0_mask2former_config(
         "MSDeformAttnPixelDecoder",
         "official pixel decoder",
     )
+    _expect(
+        batch_pad.get("type"),
+        "BatchFixedSizePad",
+        "official batch padding type",
+    )
+    _expect(
+        batch_pad.get("size"),
+        (1024, 1024),
+        "official batch fixed size",
+    )
+    _expect(batch_pad.get("pad_mask"), True, "official batch mask padding")
     if "topology_head" in model_config:
         raise ValueError("plain baseline must not contain a topology head")
 
@@ -61,6 +87,7 @@ def prepare_mit_b0_mask2former_config(
         "init_cfg": None,
         "with_cp": False,
     }
+    batch_pad["size"] = (training_image_size, training_image_size)
     head["in_channels"] = list(MIT_B0_OUTPUT_CHANNELS)
     head["strides"] = list(MIT_OUTPUT_STRIDES)
     head["num_things_classes"] = ROAD_DAMAGE_NUM_THINGS_CLASSES
