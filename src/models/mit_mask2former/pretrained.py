@@ -42,17 +42,12 @@ def run_mit_b0_pretrained_gate(
     """Strictly load the frozen checkpoint and run one backbone forward pass."""
 
     _validate_spatial_contract(image_height, image_width)
-    checkpoint = Path(checkpoint_path).expanduser().resolve()
-    if not checkpoint.is_file():
-        raise FileNotFoundError(f"MiT-B0 pretrained checkpoint not found: {checkpoint}")
-
-    checkpoint_sha256 = _sha256_file(checkpoint)
     expected_sha256 = (runtime.expected_sha256 if runtime else MIT_B0_PRETRAINED_SHA256)
-    if checkpoint_sha256 != expected_sha256:
-        raise ValueError(
-            "MiT-B0 checkpoint SHA-256 mismatch; "
-            f"expected {expected_sha256}, observed {checkpoint_sha256}"
-        )
+    provenance = verify_mit_b0_checkpoint_file(
+        checkpoint_path,
+        expected_sha256=expected_sha256,
+    )
+    checkpoint = Path(str(provenance["path"]))
 
     resolved_runtime = runtime or _load_runtime()
     torch_module = resolved_runtime.torch
@@ -125,11 +120,7 @@ def run_mit_b0_pretrained_gate(
         "schema_version": "1.0",
         "status": "pass",
         "checkpoint": {
-            "path": str(checkpoint),
-            "filename": MIT_B0_PRETRAINED_FILENAME,
-            "source_url": MIT_B0_PRETRAINED_URL,
-            "sha256": checkpoint_sha256,
-            "bytes": checkpoint.stat().st_size,
+            **provenance,
             "tensor_count": len(checkpoint_state),
         },
         "loading": {
@@ -146,6 +137,31 @@ def run_mit_b0_pretrained_gate(
             "input_shape": [1, 3, image_height, image_width],
             "feature_shapes": [list(shape) for shape in feature_shapes],
         },
+    }
+
+
+def verify_mit_b0_checkpoint_file(
+    checkpoint_path: str | Path,
+    *,
+    expected_sha256: str = MIT_B0_PRETRAINED_SHA256,
+) -> dict[str, object]:
+    """Verify the exact checkpoint bytes before config or model construction."""
+
+    checkpoint = Path(checkpoint_path).expanduser().resolve()
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"MiT-B0 pretrained checkpoint not found: {checkpoint}")
+    checkpoint_sha256 = _sha256_file(checkpoint)
+    if checkpoint_sha256 != expected_sha256:
+        raise ValueError(
+            "MiT-B0 checkpoint SHA-256 mismatch; "
+            f"expected {expected_sha256}, observed {checkpoint_sha256}"
+        )
+    return {
+        "path": str(checkpoint),
+        "filename": MIT_B0_PRETRAINED_FILENAME,
+        "source_url": MIT_B0_PRETRAINED_URL,
+        "sha256": checkpoint_sha256,
+        "bytes": checkpoint.stat().st_size,
     }
 
 

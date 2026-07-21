@@ -20,6 +20,7 @@ from src.models.mit_mask2former.pretrained import (
     MIT_B0_PRETRAINED_URL,
     PretrainedRuntime,
     run_mit_b0_pretrained_gate,
+    verify_mit_b0_checkpoint_file,
 )
 
 
@@ -127,6 +128,23 @@ def test_official_pretrained_provenance_is_frozen() -> None:
         "7e0fe6dd43f88b9f7f718ddeec691f00711490058ea17882d9027c822f2f48a8"
     )
     assert MIT_B0_PRETRAINED_TENSOR_COUNT == 160
+
+
+def test_checkpoint_file_verifier_returns_frozen_provenance(tmp_path: Path) -> None:
+    checkpoint = tmp_path / MIT_B0_PRETRAINED_FILENAME
+    checkpoint.write_bytes(b"checkpoint fixture")
+    expected_hash = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+
+    assert verify_mit_b0_checkpoint_file(
+        checkpoint,
+        expected_sha256=expected_hash,
+    ) == {
+        "path": str(checkpoint.resolve()),
+        "filename": MIT_B0_PRETRAINED_FILENAME,
+        "source_url": MIT_B0_PRETRAINED_URL,
+        "sha256": expected_hash,
+        "bytes": checkpoint.stat().st_size,
+    }
 
 
 def test_pretrained_gate_strictly_loads_and_runs_features(tmp_path: Path) -> None:
