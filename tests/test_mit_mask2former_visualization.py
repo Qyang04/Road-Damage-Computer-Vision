@@ -32,9 +32,8 @@ def test_visualization_adapter_converts_box_wrapper_on_cpu_copy() -> None:
     with pytest.raises(AttributeError):
         sample.gt_instances.bboxes.sum()
 
-    def convert_box_types(samples: list[Any]) -> list[Any]:
+    def convert_box_types(samples: list[Any]) -> None:
         samples[0].gt_instances.bboxes = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
-        return samples
 
     prepared = _prepare_visualization_sample(sample, convert_box_types)
 

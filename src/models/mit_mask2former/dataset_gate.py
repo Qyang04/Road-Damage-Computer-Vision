@@ -223,7 +223,7 @@ def _shape_list(value: Any, label: str) -> list[int]:
 
 def _prepare_visualization_sample(
     data_sample: Any,
-    convert_box_types: Callable[[list[Any]], Sequence[Any]],
+    convert_box_types: Callable[[list[Any]], Sequence[Any] | None],
 ) -> Any:
     """Copy a sample to CPU and apply MMDetection's box-to-tensor adapter."""
 
@@ -231,7 +231,10 @@ def _prepare_visualization_sample(
     if not callable(cpu_method):
         raise RuntimeError("data sample does not support CPU visualization")
     cpu_sample = cpu_method()
-    converted_samples = convert_box_types([cpu_sample])
+    samples = [cpu_sample]
+    converted_samples = convert_box_types(samples)
+    if converted_samples is None:
+        return samples[0]
     if not isinstance(converted_samples, Sequence) or len(converted_samples) != 1:
         raise RuntimeError("box-type conversion did not return one data sample")
     return converted_samples[0]
