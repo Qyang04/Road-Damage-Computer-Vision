@@ -350,8 +350,10 @@ def test_dedicated_requirements_lock_keeps_verified_stack_separate() -> None:
         "mmdet==3.3.0",
         "mmsegmentation==1.2.2",
         "numpy==1.26.4",
+        "pytest==8.2.2",
     ):
         assert pin in requirements
     assert "ftfy==6.2.3" not in requirements
     assert "torch==2.3.0" not in requirements
+    assert "-r requirements.txt" not in requirements
     assert "openmim" not in requirements.casefold()

@@ -35,3 +35,6 @@ scipy==1.13.1
 matplotlib==3.9.0
 pyyaml==6.0.1
 tqdm==4.66.4
+
+# Verification tooling used by the documented HPC acceptance commands
+pytest==8.2.2
