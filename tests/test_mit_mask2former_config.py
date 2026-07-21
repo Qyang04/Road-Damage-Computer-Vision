@@ -159,6 +159,22 @@ def test_prepare_mit_config_rejects_invalid_training_image_size() -> None:
         )
 
 
+def test_prepare_mit_config_can_wire_a_gated_pretrained_backbone() -> None:
+    model_config, evidence = prepare_mit_b0_mask2former_config(
+        _official_config(),
+        pretrained_checkpoint="pretrained/mit_b0_20220624-7e0fe6dd.pth",
+    )
+
+    assert model_config["backbone"]["init_cfg"] == {
+        "type": "Pretrained",
+        "checkpoint": "pretrained/mit_b0_20220624-7e0fe6dd.pth",
+    }
+    assert evidence["external_pretrained_init_disabled"] is False
+    assert evidence["pretrained_checkpoint"] == (
+        "pretrained/mit_b0_20220624-7e0fe6dd.pth"
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [

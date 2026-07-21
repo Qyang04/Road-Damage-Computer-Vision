@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
+from pathlib import Path
 from typing import Any
 
 from .contracts import (
@@ -21,6 +22,7 @@ def prepare_mit_b0_mask2former_config(
     config: Mapping[str, Any],
     *,
     training_image_size: int = 640,
+    pretrained_checkpoint: str | Path | None = None,
 ) -> tuple[MutableMapping[str, Any], dict[str, object]]:
     """Replace only the official backbone-facing contract with locked MiT-B0."""
 
@@ -82,9 +84,14 @@ def prepare_mit_b0_mask2former_config(
         raise ValueError("plain baseline must not contain a topology head")
 
     loss_cls = _mutable_mapping(head.get("loss_cls"), "panoptic_head.loss_cls")
+    checkpoint = _checkpoint_value(pretrained_checkpoint)
     model_config["backbone"] = {
         "type": "MiTB0Backbone",
-        "init_cfg": None,
+        "init_cfg": (
+            {"type": "Pretrained", "checkpoint": checkpoint}
+            if checkpoint is not None
+            else None
+        ),
         "with_cp": False,
     }
     batch_pad["size"] = (training_image_size, training_image_size)
@@ -107,8 +114,10 @@ def prepare_mit_b0_mask2former_config(
         "pixel_decoder_type": "MSDeformAttnPixelDecoder",
         "num_transformer_feat_level": 3,
         "topology_loss_enabled": False,
-        "external_pretrained_init_disabled": True,
+        "external_pretrained_init_disabled": checkpoint is None,
     }
+    if checkpoint is not None:
+        evidence["pretrained_checkpoint"] = checkpoint
     return model_config, evidence
 
 
@@ -127,3 +136,12 @@ def _mutable_mapping(value: Any, name: str) -> MutableMapping[str, Any]:
 def _expect(observed: Any, expected: Any, name: str) -> None:
     if observed != expected:
         raise ValueError(f"{name} must be {expected!r}; observed {observed!r}")
+
+
+def _checkpoint_value(value: str | Path | None) -> str | None:
+    if value is None:
+        return None
+    checkpoint = str(value).strip()
+    if not checkpoint:
+        raise ValueError("pretrained checkpoint path must not be empty")
+    return checkpoint
