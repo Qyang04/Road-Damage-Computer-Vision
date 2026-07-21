@@ -115,6 +115,7 @@ def _project_config() -> dict[str, Any]:
             "overfit_val_interval": 100,
             "checkpoint_interval": 100,
             "seed": 42,
+            "strict_determinism": False,
             "amp": False,
         },
     }
@@ -203,6 +204,7 @@ def test_project_config_freezes_bounded_overfit_settings() -> None:
         "overfit_val_interval": 100,
         "checkpoint_interval": 100,
         "seed": 42,
+        "strict_determinism": False,
         "amp": False,
     }
 
@@ -273,7 +275,7 @@ def test_build_overfit_config_locks_plain_fp32_training(tmp_path: Path) -> None:
         "rule": "greater",
         "max_keep_ckpts": 3,
     }
-    assert config["randomness"] == {"seed": 42, "deterministic": True}
+    assert config["randomness"] == {"seed": 42, "deterministic": False}
     assert config["resume"] is False
     assert config["load_from"] is None
     assert config["work_dir"] == str(work_dir.resolve())
@@ -315,6 +317,9 @@ def test_build_overfit_config_locks_plain_fp32_training(tmp_path: Path) -> None:
     assert evidence["verified_image_files"] == 20
     assert evidence["pretrained_checkpoint_sha256"] == "verified-checkpoint-sha"
     assert evidence["optimizer"] == "AdamW"
+    assert evidence["seed"] == 42
+    assert evidence["strict_determinism_enabled"] is False
+    assert evidence["reproducibility_policy"] == "seeded_best_effort"
     assert evidence["known_limitation"] == (
         "CP1 masks are engineering-only box-like targets."
     )
@@ -434,6 +439,7 @@ def test_overfit_config_rejects_project_class_drift(tmp_path: Path) -> None:
         ("amp", True, "AMP must remain disabled"),
         ("learning_rate", 0.0001, "learning_rate must be 1e-05"),
         ("seed", 7, "seed must be 42"),
+        ("strict_determinism", True, "strict_determinism must be False"),
     ],
 )
 def test_overfit_config_rejects_unapproved_training_drift(

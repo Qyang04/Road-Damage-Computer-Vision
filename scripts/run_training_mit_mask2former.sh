@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Required by PyTorch deterministic CUDA GEMM operations on CUDA >= 10.2.
+# Keep cuBLAS GEMM reproducible where supported. Strict deterministic kernel
+# enforcement remains disabled because Mask2Former uses unsupported CUDA ops.
 export CUBLAS_WORKSPACE_CONFIG=":4096:8"
 
 cd "$(dirname "$0")/.."

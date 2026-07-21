@@ -98,6 +98,9 @@ mit_mask2former:
   overfit_val_interval: 100
   checkpoint_interval: 100
   seed: 42
+  # PyTorch 2.1 lacks deterministic CUDA implementations used by Mask2Former.
+  # Keep the run seeded and auditable without strict kernel enforcement.
+  strict_determinism: false
   amp: false
 
 geotagging:
