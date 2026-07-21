@@ -19,7 +19,7 @@ from src.models.mit_mask2former.environment import (
 
 
 VERSIONS = {
-    "setuptools": "70.3.0",
+    "setuptools": "69.5.1",
     "ftfy": "6.3.1",
     "regex": "2024.5.15",
     "wcwidth": "0.8.2",
@@ -76,6 +76,7 @@ def _importer(*, cuda: FakeCuda | None = None, missing: set[str] | None = None):
         "regex": SimpleNamespace(),
         "wcwidth": SimpleNamespace(),
         "torch": torch_module,
+        "torch.utils.cpp_extension": SimpleNamespace(),
         "torchvision": SimpleNamespace(),
         "mmcv": SimpleNamespace(),
         "mmcv.ops": ops_module,
@@ -264,7 +265,7 @@ def test_environment_gate_fails_when_project_backbone_import_is_broken() -> None
 def test_environment_gate_rejects_setuptools_after_pkg_resources_removal() -> None:
     report = check_environment(
         import_module=_importer(),
-        distribution_version=_version_lookup({"setuptools": "82.0.0"}),
+        distribution_version=_version_lookup({"setuptools": "70.3.0"}),
         python_version=(3, 11, 15),
         nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
         smoke_test=lambda *args: {},
@@ -273,7 +274,29 @@ def test_environment_gate_rejects_setuptools_after_pkg_resources_removal() -> No
     assert report["status"] == "fail"
     version_check = _check(report, "version.setuptools")
     assert version_check["status"] == "fail"
-    assert ">=70.3.0,<82.0.0" in str(version_check["detail"])
+    assert "69.5.1" in str(version_check["detail"])
+
+
+def test_environment_gate_imports_torch_cpp_extension_runtime_path() -> None:
+    base_importer = _importer()
+
+    def importer(name: str):
+        if name == "torch.utils.cpp_extension":
+            raise ImportError("cannot import name 'packaging' from 'pkg_resources'")
+        return base_importer(name)
+
+    report = check_environment(
+        import_module=importer,
+        distribution_version=_version_lookup({"setuptools": "69.5.1"}),
+        python_version=(3, 11, 15),
+        nvidia_smi=lambda: {"name": "NVIDIA L4", "driver_version": "550.54"},
+        smoke_test=lambda *args: {},
+    )
+
+    assert report["status"] == "fail"
+    runtime_import = _check(report, "import.torch.utils.cpp_extension")
+    assert runtime_import["status"] == "fail"
+    assert "cannot import name 'packaging'" in str(runtime_import["detail"])
 
 
 def test_environment_gate_reports_openmmlab_version_assertion_without_crash() -> None:

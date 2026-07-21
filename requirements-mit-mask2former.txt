@@ -8,8 +8,9 @@
 --find-links https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html
 --only-binary=mmcv
 
-# MMEngine 0.10.4 still imports pkg_resources through its package hub.
-setuptools==70.3.0
+# PyTorch 2.1.0 imports packaging through pkg_resources in cpp_extension.
+# Setuptools 70+ removed that legacy alias; 69.5.1 retains it.
+setuptools==69.5.1
 
 # MMSegmentation 1.2.2 imports its tokenizer utilities while loading models.
 # These are its official multimodal extras, but that import path requires them.

@@ -121,8 +121,8 @@ def execute_overfit_run(
     if mode == "build":
         return report
 
-    runner = resolved_runtime.build_runner(config)
     try:
+        runner = resolved_runtime.build_runner(config)
         runner.train()
         latest_checkpoint = _latest_checkpoint(work_path)
     except Exception as exc:

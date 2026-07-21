@@ -663,3 +663,37 @@ def test_runner_failure_is_recorded_before_error_is_raised(tmp_path: Path) -> No
     assert run_manifest["status"] == "failed"
     assert run_manifest["failure_type"] == "RuntimeError"
     assert run_manifest["failure_reason"] == "training failed"
+
+
+def test_runner_construction_failure_is_recorded_before_error_is_raised(
+    tmp_path: Path,
+) -> None:
+    spec, manifest = _write_subset(tmp_path / "dataset")
+    pretrained = tmp_path / "mit_b0.pth"
+    pretrained.write_bytes(b"pretrained")
+    work_dir = tmp_path / "run"
+
+    def fail_to_build(config: Any) -> FakeRunner:
+        raise ImportError("cannot import name 'packaging' from 'pkg_resources'")
+
+    runtime = TrainingRuntime(
+        load_config=lambda reference: _official_config(tmp_path),
+        build_runner=fail_to_build,
+    )
+    with pytest.raises(ImportError, match="cannot import name 'packaging'"):
+        execute_overfit_run(
+            _project_config(),
+            spec,
+            manifest_path=manifest,
+            pretrained_checkpoint=pretrained,
+            work_dir=work_dir,
+            mode="smoke",
+            runtime=runtime,
+            checkpoint_verifier=_checkpoint_verifier,
+            git_commit_getter=lambda: "abc123",
+        )
+
+    run_manifest = json.loads((work_dir / "run_manifest.json").read_text())
+    assert run_manifest["status"] == "failed"
+    assert run_manifest["failure_type"] == "ImportError"
+    assert "cannot import name 'packaging'" in run_manifest["failure_reason"]
