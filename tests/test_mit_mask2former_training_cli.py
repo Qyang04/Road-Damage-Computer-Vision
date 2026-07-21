@@ -1,0 +1,73 @@
+"""Tests for the MiT-Mask2Former bounded-training command line."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest  # type: ignore[reportMissingImports]
+
+from src.models.mit_mask2former.training_cli import main
+
+
+def test_training_cli_maps_build_arguments_without_starting_training(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_config = tmp_path / "config.yaml"
+    project_config.write_text("mit_mask2former: {}\n", encoding="utf-8")
+    observed: dict[str, Any] = {}
+
+    def runner(config: dict[str, Any], spec: Any, **kwargs: Any) -> dict[str, object]:
+        observed.update(config=config, spec=spec, **kwargs)
+        return {
+            "status": "pass",
+            "mode": "build",
+            "runner_started": False,
+            "config_path": str(tmp_path / "resolved.py"),
+            "run_manifest": str(tmp_path / "manifest.json"),
+        }
+
+    exit_code = main(
+        [
+            "--mode",
+            "build",
+            "--config",
+            str(project_config),
+            "--data-root",
+            str(tmp_path / "data"),
+            "--ann-file",
+            "overfit/annotations.json",
+            "--image-prefix",
+            "train/images",
+            "--subset-manifest",
+            str(tmp_path / "subset.json"),
+            "--checkpoint",
+            str(tmp_path / "mit_b0.pth"),
+            "--work-dir",
+            str(tmp_path / "run"),
+            "--device",
+            "0",
+        ],
+        runner=runner,
+    )
+
+    assert exit_code == 0
+    assert observed["mode"] == "build"
+    assert observed["resume"] is False
+    assert observed["device"] == 0
+    assert observed["spec"].ann_file == "overfit/annotations.json"
+    assert "[OK] MiT-Mask2Former build gate passed" in capsys.readouterr().out
+
+
+def test_training_cli_rejects_resume_outside_overfit_mode(capsys) -> None:
+    assert main(["--mode", "smoke", "--resume"], runner=lambda *a, **k: {}) == 2
+    assert "--resume is only valid" in capsys.readouterr().err
+
+
+def test_training_cli_reports_runner_failure(capsys) -> None:
+    def fail(*args: Any, **kwargs: Any) -> dict[str, object]:
+        raise RuntimeError("runner failed")
+
+    assert main(["--mode", "build"], runner=fail) == 2
+    assert capsys.readouterr().err == "ERROR: RuntimeError: runner failed\n"

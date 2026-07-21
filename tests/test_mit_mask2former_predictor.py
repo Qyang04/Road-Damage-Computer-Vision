@@ -273,10 +273,8 @@ def test_project_config_declares_provisional_predictor_settings() -> None:
     config_path = Path(__file__).resolve().parents[1] / "config.yaml"
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
-    assert config["mit_mask2former"] == {
-        "score_threshold": 0.05,
-        "device": 0,
-    }
+    assert config["mit_mask2former"]["score_threshold"] == 0.05
+    assert config["mit_mask2former"]["device"] == 0
 
 
 @pytest.mark.parametrize("height,width", [(64, 64), (48, 80)])
