@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Required by PyTorch deterministic CUDA GEMM operations on CUDA >= 10.2.
+export CUBLAS_WORKSPACE_CONFIG=":4096:8"
+
 cd "$(dirname "$0")/.."
 
 if [[ -n "${PYTHON:-}" ]]; then
