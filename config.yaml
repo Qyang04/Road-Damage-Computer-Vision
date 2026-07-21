@@ -84,6 +84,11 @@ maskrcnn:
   workers: 4
   device: 0
 
+mit_mask2former:
+  # Provisional Stage A rendering threshold; select/freeze it on validation later.
+  score_threshold: 0.05
+  device: 0
+
 geotagging:
   cluster_radius_m: 10
   severity_low_threshold: 0.33
