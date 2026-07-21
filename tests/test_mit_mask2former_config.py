@@ -36,6 +36,22 @@ def _official_config(filename: str = "official.py") -> FakeConfig:
     return FakeConfig(
         model={
             "type": "Mask2Former",
+            "data_preprocessor": {
+                "type": "DetDataPreprocessor",
+                "pad_size_divisor": 32,
+                "pad_mask": True,
+                "mask_pad_value": 0,
+                "batch_augments": [
+                    {
+                        "type": "BatchFixedSizePad",
+                        "size": (1024, 1024),
+                        "img_pad_value": 0,
+                        "pad_mask": True,
+                        "mask_pad_value": 0,
+                        "pad_seg": False,
+                    }
+                ],
+            },
             "backbone": {
                 "type": "ResNet",
                 "depth": 50,
@@ -74,9 +90,16 @@ def test_prepare_mit_config_changes_only_locked_hybrid_contract() -> None:
     config = _official_config()
     original = copy.deepcopy(config)
 
-    model_config, evidence = prepare_mit_b0_mask2former_config(config)
+    model_config, evidence = prepare_mit_b0_mask2former_config(
+        config,
+        training_image_size=640,
+    )
 
     assert config == original
+    assert model_config["data_preprocessor"]["batch_augments"][0]["size"] == (
+        640,
+        640,
+    )
     assert model_config["backbone"] == {
         "type": "MiTB0Backbone",
         "init_cfg": None,
@@ -115,6 +138,25 @@ def test_prepare_mit_config_changes_only_locked_hybrid_contract() -> None:
         "topology_loss_enabled": False,
         "external_pretrained_init_disabled": True,
     }
+
+
+def test_prepare_mit_config_rejects_unexpected_official_batch_padding() -> None:
+    config = _official_config()
+    config["model"]["data_preprocessor"]["batch_augments"][0]["size"] = (
+        800,
+        800,
+    )
+
+    with pytest.raises(ValueError, match="official batch fixed size"):
+        prepare_mit_b0_mask2former_config(config)
+
+
+def test_prepare_mit_config_rejects_invalid_training_image_size() -> None:
+    with pytest.raises(ValueError, match="at least 64 and divisible by 32"):
+        prepare_mit_b0_mask2former_config(
+            _official_config(),
+            training_image_size=100,
+        )
 
 
 @pytest.mark.parametrize(
