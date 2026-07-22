@@ -100,12 +100,48 @@ dataset — Crack needs removing and the two sources need merging first.
 ```
 
 Once that's done, a teammate never needs to touch Kaggle/Roboflow or
-run any of steps 1–4 themselves — they mount your (shared) Drive, clone
-the repo, copy `merged/`+`splits/` down to their own local disk, and
-train directly. `dedup_review/` also lands directly on Drive so you (or
-anyone) can eyeball the duplicate-removal decisions from the Drive web
-UI without opening Colab at all. See COLAB_SETUP_GUIDE.md section 3 for
-a teammate's exact cell.
+run any of steps 1–4 themselves. Two cases:
+
+- **Teammate also uses Colab**: they mount your (shared) Drive, clone
+  the repo, copy `merged/`+`splits/` down to their own local disk, and
+  train directly. See COLAB_SETUP_GUIDE.md section 3 for their exact cell.
+- **Teammate trains on the HPC instead** (no Colab, no browser for an
+  interactive Google sign-in): see section 6 below.
+
+`dedup_review/` also lands directly on Drive so you (or anyone) can
+eyeball the duplicate-removal decisions from the Drive web UI without
+opening Colab at all.
+
+## 6. Teammates on the HPC (not Colab)
+
+`drive.mount()` only works inside Colab's runtime — it needs a live
+browser to complete Google's OAuth consent flow, which an HPC login
+node doesn't have. There's no way to establish a live "mount" there
+(and no way for anyone else, including an AI assistant, to do that
+mounting on a teammate's behalf — it requires their own interactive
+Google sign-in). Instead, share the Drive folder as a public link and
+download a one-time snapshot:
+
+1. In Google Drive, right-click `RoadDamageCV/data/splits` -> Share ->
+   "Anyone with the link" -> Viewer. Send the link to your teammate.
+2. On the HPC, your teammate runs:
+   ```bash
+   bash scripts/hpc_fetch_dataset.sh <the link>
+   ```
+   This installs `gdown` (a Drive downloader that works from a public
+   link, no OAuth needed), replaces `data/splits/` wholesale with the
+   Drive copy, and re-runs `check_dataset_status.py` to confirm it
+   landed correctly. `config.yaml -> paths.data_splits` already points
+   there, so their training script just works afterward.
+3. Re-run step 2 any time you push a newer dataset to Drive — it's a
+   fresh download each time, not a live sync, so re-running is how they
+   pick up updates.
+
+If `gdown` ever fails on Google's rate limits for a large folder (more
+likely as the dataset grows), the fallback is `rclone` configured with
+a Google Drive remote — more setup (one-time OAuth via `rclone config`,
+done once on any machine with a browser, then the resulting config
+copied to the HPC) but more reliable for large, repeated syncs.
 
 ## Notes
 

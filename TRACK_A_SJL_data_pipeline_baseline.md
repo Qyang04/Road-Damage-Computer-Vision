@@ -460,3 +460,11 @@ in Tracks B/C.
 - [ ] **CP1 re-notify pending**: once the above are done, notify Lui
       (Track B) and Irene (Track C) that `data/splits/` now reflects
       the merged 4-class dataset
+- [x] `scripts/hpc_fetch_dataset.sh` added — for teammates training on
+      the HPC instead of Colab, who have no browser for an interactive
+      Google sign-in. Downloads `data/splits/` from a link-shared Drive
+      folder via `gdown` (no OAuth needed), replacing it wholesale each
+      run. Documented in `dataset_preparation.md` section 6. Note:
+      `drive.mount()`-style live mounting is Colab-only and cannot be
+      done on a teammate's behalf by anyone else (including an AI
+      assistant) — it requires their own interactive Google consent.
