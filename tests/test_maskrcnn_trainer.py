@@ -109,14 +109,16 @@ def test_setup_cfg_applies_locked_heads_thresholds_and_input_size(config, tmp_pa
         base_config_loader=_fake_base_cfg,
     )
 
-    assert cfg.model.roi_head.bbox_head.num_classes == 10
-    assert cfg.model.roi_head.mask_head.num_classes == 10
+    assert cfg.model.roi_head.bbox_head.num_classes == len(config["classes"])
+    assert cfg.model.roi_head.mask_head.num_classes == len(config["classes"])
     assert cfg.model.train_cfg.rcnn.sampler.num == 512
     assert cfg.model.test_cfg.rcnn.score_thr == 0.05
     assert cfg.model.test_cfg.rcnn.nms.iou_threshold == 0.5
     assert cfg.train_dataloader.batch_size == 4
-    assert cfg.train_dataloader.dataset.metainfo["classes"][0] == "D00"
-    assert cfg.train_dataloader.dataset.metainfo["classes"][-1] == "D50"
+    assert cfg.train_dataloader.dataset.metainfo["classes"][0] == config["classes"][0]
+    assert cfg.train_dataloader.dataset.metainfo["classes"][-1] == config["classes"][
+        max(config["classes"])
+    ]
 
     resize = next(
         transform
