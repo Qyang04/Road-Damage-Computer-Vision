@@ -74,7 +74,11 @@ Runs, in order:
    dedup-review images to `outputs/dedup_review/` for you to check.
 4. `python -m src.data.splitter` — stratified 70/15/15 split into
    `data/splits/`.
-5. `python scripts/check_dataset_status.py` — reports every stage.
+5. `python -m src.data.coco_to_yolo` — writes real **polygon** (not
+   bbox) YOLO-seg `labels/` next to each split's `images/`, plus
+   `data/splits/dataset.yaml`, so Track B's YOLOv11-seg has a ready
+   real-data conversion (previously only the stub dataset had this).
+6. `python scripts/check_dataset_status.py` — reports every stage.
 
 Do NOT skip step 1/2 by pointing the splitter directly at a raw
 dataset — Crack needs removing and the two sources need merging first.

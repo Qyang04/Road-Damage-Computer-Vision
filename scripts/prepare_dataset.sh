@@ -39,6 +39,10 @@ if [[ "${1:-}" == "--full" ]]; then
     python -m src.data.splitter
 
     echo
+    echo "=== A3b: YOLO-seg labels + dataset.yaml for Track B ==="
+    python -m src.data.coco_to_yolo
+
+    echo
     echo "=== Final dataset status ==="
     python scripts/check_dataset_status.py
 
@@ -52,7 +56,10 @@ if [[ "${1:-}" == "--full" ]]; then
     echo "     two different scenes. Re-run with --full <threshold> if not."
     echo "  3. Confirm config.yaml classes are the 4-class taxonomy"
     echo "     (Pothole, Manhole, Alligator Crack, Patch)."
-    echo "  4. Point Lui (Track B) and Irene (Track C) at data/splits/."
+    echo "  4. Point Lui (Track B) and Irene (Track C) at data/splits/ -"
+    echo "     data/splits/dataset.yaml + YOLO-seg labels are ready for"
+    echo "     Track B; Track C reads data/splits/*/annotations.json"
+    echo "     (COCO, with segmentation) directly."
     echo "  5. Optional: record the A5 baseline number:"
     echo "         bash scripts/run_baseline_eval.sh"
     echo "------------------------------------------------------------"

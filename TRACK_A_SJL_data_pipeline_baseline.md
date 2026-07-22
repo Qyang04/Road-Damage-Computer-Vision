@@ -37,7 +37,7 @@ New/changed code:
   (`data/merged`) is the final pre-split output; `splitter.py`'s
   `__main__` reads from there now instead of `data_filtered`.
 - `scripts/prepare_dataset.sh` now runs `kaggle_prepare` ->
-  `merge_sources` -> dedup review -> `splitter`.
+  `merge_sources` -> dedup review -> `splitter` -> `coco_to_yolo`.
 - RDD's raw export ships **real segmentation polygons natively**
   (Roboflow's COCO Segmentation format) — no bbox-only workaround
   needed for this source, unlike Kaggle.
@@ -45,12 +45,23 @@ New/changed code:
   (`outputs/dedup_review/`) are also synced to Google Drive (Colab
   Cell 8), not just left on the ephemeral Colab local disk, so they can
   be reviewed from the Drive web UI directly.
+- **Gap found and closed**: `src/data/coco_to_yolo.py`'s YOLO-seg
+  conversion (`coco_to_yolo_seg` — writes real polygon labels, not
+  bboxes) was only ever wired up for the stub dataset
+  (`prepare_yolo_stub_dataset`). `src/models/yolov11/training_cli.py`'s
+  real mode expected `data/splits/dataset.yaml` to already exist, but
+  nothing generated it for the real split — a real risk of Track B
+  training detection-only by accident, or failing outright. Added
+  `prepare_yolo_real_dataset()` (writes each split's sibling `labels/`
+  folder + `data/splits/dataset.yaml` without touching/copying the
+  already-split images), wired into `prepare_dataset.sh` as a new A3b
+  step, with test coverage in `tests/test_coco_to_yolo.py`.
 
 See `COLAB_SETUP_GUIDE.md` for the updated Drive folder layout and
 Colab cells (RDD download instructions, updated pipeline cell, dedup
 review cell, updated Drive-sync cell).
 
-Status: **code complete and tested (84/84)**, not yet re-run against
+Status: **code complete and tested (86/86)**, not yet re-run against
 the real RDD Dataset 11 download. Once run, this file's CP1 numbers
 below (Kaggle-only, 2,009 raw / 2,218 annotations / 2-class) need
 updating again with the merged 4-class real counts.
@@ -399,3 +410,7 @@ in Tracks B/C.
 - [ ] **CP1 re-trigger pending** on the above: once done, re-notify
       Tracks B and C — `num_classes` (now 4) follows `config.yaml ->
       classes` automatically, no code change needed on their end
+- [x] `src/data/coco_to_yolo.py::prepare_yolo_real_dataset()` written
+      and tested — closes a real gap where the stub dataset had a
+      COCO->YOLO-seg (polygon) conversion but the real split didn't;
+      wired into `prepare_dataset.sh` as step A3b

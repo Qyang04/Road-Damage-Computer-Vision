@@ -219,9 +219,13 @@ for that one, e.g.:
 Runs, in order: `kaggle_prepare` (Crack removed, segmentation attached),
 `merge_sources` (Kaggle + RDD combined onto the 4-class taxonomy,
 cross-source dedup at Hamming distance ≤5), a dedup review-image dump,
-then `splitter` (stratified 70/15/15). Expect a status report at each
-stage, ending with per-class counts for `Pothole, Manhole,
-Alligator Crack, Patch` in the 70/15/15 split.
+`splitter` (stratified 70/15/15), then `coco_to_yolo` — this last step
+writes a `labels/` folder of real **polygon** (not bbox) YOLO-seg labels
+next to each split's existing `images/`, plus `data/splits/dataset.yaml`,
+so Track B's YOLOv11-seg has a ready-to-train real-data conversion
+instead of only the stub-data one. Expect a status report at each stage,
+ending with per-class counts for `Pothole, Manhole, Alligator Crack,
+Patch` in the 70/15/15 split.
 
 ### Cell 5 — sanity-check the code (optional but recommended once)
 

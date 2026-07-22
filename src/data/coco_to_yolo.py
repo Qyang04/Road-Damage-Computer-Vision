@@ -153,6 +153,32 @@ def prepare_yolo_stub_dataset(
     return generate_dataset_yaml(yolo_dir, class_names, yolo_dir / "dataset.yaml")
 
 
+def prepare_yolo_real_dataset(
+    splits_dir: str | Path,
+    class_names: list[str],
+) -> Path:
+    """Generate YOLO-seg labels + dataset.yaml for the real, already-split dataset.
+
+    Unlike ``prepare_yolo_stub_dataset``, this doesn't partition or copy
+    images — ``data/splits/{train,val,test}/images/`` already exist
+    (written by ``src/data/splitter.py``). This only writes each split's
+    sibling ``labels/`` folder that Ultralytics expects (same relative
+    path, ``images`` -> ``labels``) plus the top-level ``dataset.yaml``,
+    so YOLOv11-seg trains on real polygon masks instead of silently
+    having no real-data conversion wired up at all.
+    """
+    splits_dir = Path(splits_dir)
+    for split in ("train", "val", "test"):
+        coco_json_path = splits_dir / split / "annotations.json"
+        if not coco_json_path.is_file():
+            raise FileNotFoundError(
+                f"{coco_json_path} not found — run `python -m src.data.splitter` first."
+            )
+        coco_to_yolo_seg(coco_json_path, splits_dir / split / "labels")
+
+    return generate_dataset_yaml(splits_dir, class_names, splits_dir / "dataset.yaml")
+
+
 def _normalise_polygon(
     polygon: list[float],
     width: float,
@@ -206,3 +232,16 @@ def _split_image_names(
         "val": shuffled[train_count : train_count + val_count],
         "test": shuffled[train_count + val_count :],
     }
+
+
+if __name__ == "__main__":
+    with open("config.yaml", encoding="utf-8") as config_file:
+        cfg = yaml.safe_load(config_file)
+
+    ordered_class_names = [
+        cfg["classes"][key] for key in sorted(cfg["classes"], key=int)
+    ]
+    dataset_yaml_path = prepare_yolo_real_dataset(
+        cfg["paths"]["data_splits"], ordered_class_names
+    )
+    print(f"[OK] YOLO-seg labels + dataset.yaml written -> {dataset_yaml_path}")
