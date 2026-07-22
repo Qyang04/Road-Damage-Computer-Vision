@@ -77,9 +77,19 @@ real Kaggle dataset on Google Drive:
   down from `RoadDamageCV/data/{filtered,splits}` on Drive — see
   `COLAB_SETUP_GUIDE.md` section 3).
 
-Still open: **A5 baseline mAP** hasn't been recorded yet for this
-dataset (`bash scripts/run_baseline_eval.sh`) — update this section
-again once that's run.
+- **A5 baseline recorded**: traditional CV mAP@0.5 = 0.000, mAP@[0.5:0.95]
+  = 0.000 on the real test split (`outputs/reports/baseline_metrics.json`)
+  — every AP/AR breakdown is exactly 0, consistent with this project's
+  prior finding on the old dataset too. Confirms the report's problem
+  statement that classical CV (Otsu/Canny) can't localize damage well
+  enough to clear IoU thresholds, motivating the deep models in Tracks B/C.
+- **Synced to Drive**: `data/filtered` + `data/splits` pushed to
+  `RoadDamageCV/data/` (Colab Cell 7) — canonical layout confirmed
+  (`filtered/`, `raw/`, `splits/{train,val,test}`) after an initial Drive
+  UI refresh lag. Teammates can now mount this Drive folder, copy
+  `filtered`+`splits` to local disk, and train — no reprocessing needed.
+
+**Kaggle dataset is now fully settled end-to-end (2026-07-22).**
 
 The old 3-Roboflow-dataset numbers below (20,859 raw images, D-code
 classes, etc.) describe the **abandoned** dataset and are kept only as
@@ -317,11 +327,11 @@ in Tracks B/C.
 - [x] Ran `bash scripts/prepare_dataset.sh --full` against the real Kaggle
       data in Colab — 2,009 raw -> 2,218 annotations (Pothole/Manhole) ->
       1,406/301/302 exact 70/15/15 split, no leakage, no mismatches
-- [ ] **Not yet done**: record the A5 baseline mAP
-      (`bash scripts/run_baseline_eval.sh`) for the new 2-class taxonomy
-- [ ] **Not yet done**: sync `data/filtered` + `data/splits` back to
-      Drive (`COLAB_SETUP_GUIDE.md` Cell 7) so teammates can pull the
-      processed dataset without re-running the pipeline
+- [x] A5 baseline recorded: mAP@0.5 = 0.000, mAP@[0.5:0.95] = 0.000
+      (`outputs/reports/baseline_metrics.json`) — expected result
+- [x] Synced `data/filtered` + `data/splits` to `RoadDamageCV/data/` on
+      Drive (Cell 7) — teammates can pull the processed dataset without
+      re-running the pipeline
 - [x] **CP1 reached**: `config.yaml -> paths.data_splits` = `data/splits`,
       `classes` = `{0: Pothole, 1: Manhole}` — Tracks B and C's
       `num_classes` follows `config.yaml -> classes` automatically, no
