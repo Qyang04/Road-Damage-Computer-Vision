@@ -58,7 +58,9 @@ def test_stub_mode_prepares_stub_dataset_and_calls_train_stub(tmp_path: Path) ->
     assert result == "stub-result"
     assert calls["prepare"]["stub_dir"] == "data/stub"
     assert calls["prepare"]["output_dir"] == str(dataset_yaml.parent)
-    assert calls["prepare"]["class_names"] == ["Pothole", "Manhole"]
+    assert calls["prepare"]["class_names"] == [
+        "Pothole", "Manhole", "Alligator Crack", "Patch",
+    ]
     assert calls["train_stub"]["dataset_yaml_path"] == str(dataset_yaml)
     assert calls["train_stub"]["device_override"] == "cpu"
 

@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 if [[ "${1:-}" == "--track-a" ]]; then
     python -m pytest \
         tests/test_kaggle_prepare.py \
+        tests/test_merge_sources.py \
         tests/test_splitter.py \
         tests/test_preprocessor.py \
         tests/test_traditional_cv.py \
