@@ -1,0 +1,41 @@
+# Dedicated MiT-Mask2Former engineering environment.
+# Keep separate from requirements.txt: Track B remains on PyTorch 2.3.0.
+# Verified on Python 3.11.15, NVIDIA L4, CUDA 12.1, and driver 570.172.08.
+# Regenerate evidence hashes after applying this lock; earlier evidence was
+# superseded by environment-gate dependency corrections.
+
+--extra-index-url https://download.pytorch.org/whl/cu121
+--find-links https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html
+--only-binary=mmcv
+
+# PyTorch 2.1.0 imports packaging through pkg_resources in cpp_extension.
+# Setuptools 70+ removed that legacy alias; 69.5.1 retains it.
+setuptools==69.5.1
+
+# MMSegmentation 1.2.2 imports its tokenizer utilities while loading models.
+# These are its official multimodal extras, but that import path requires them.
+ftfy==6.3.1
+regex==2024.5.15
+wcwidth==0.8.2
+
+# Framework stack
+torch==2.1.0+cu121
+torchvision==0.16.0+cu121
+mmcv==2.1.0
+mmengine==0.10.4
+mmdet==3.3.0
+mmsegmentation==1.2.2
+
+# Direct project dependencies exercised by the fixture and dataset path
+numpy==1.26.4
+opencv-python==4.10.0.84
+Pillow==10.4.0
+pycocotools==2.0.8
+shapely==2.0.5
+scipy==1.13.1
+matplotlib==3.9.0
+pyyaml==6.0.1
+tqdm==4.66.4
+
+# Verification tooling used by the documented HPC acceptance commands
+pytest==8.2.2
