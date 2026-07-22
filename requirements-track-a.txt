@@ -1,0 +1,24 @@
+# Track A only — dataset prep + traditional CV baseline (Colab/local).
+# Deliberately excludes torch/torchvision/ultralytics/mmdet/openmim/mmengine
+# and fastapi/uvicorn/pydantic — those belong to Tracks B/C/D and aren't
+# imported by anything under src/data/, src/models/baseline/, or
+# src/evaluation/metrics.py. Skipping them avoids ~1.5 GB of unnecessary
+# downloads and the numpy/scipy downgrade conflicts that pulling in the
+# full requirements-dev.txt causes against Colab's preinstalled packages.
+#
+# Covers: src/data/kaggle_prepare.py, merge_sources.py, splitter.py,
+# preprocessor.py, augmentor.py, src/models/baseline/traditional_cv.py,
+# src/evaluation/metrics.py::evaluate_baseline(), and
+# `bash scripts/check_code.sh --track-a`.
+#
+# Versions are lower-bounded rather than pinned so they don't fight with
+# whatever (newer) numpy/scipy Colab already ships.
+opencv-python>=4.9
+Pillow>=10.0
+albumentations>=1.4
+pycocotools>=2.0.7
+geopy>=2.4
+scikit-learn>=1.5
+imagehash>=4.3
+pyyaml>=6.0
+pytest>=8.0

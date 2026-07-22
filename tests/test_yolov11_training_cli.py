@@ -59,16 +59,7 @@ def test_stub_mode_prepares_stub_dataset_and_calls_train_stub(tmp_path: Path) ->
     assert calls["prepare"]["stub_dir"] == "data/stub"
     assert calls["prepare"]["output_dir"] == str(dataset_yaml.parent)
     assert calls["prepare"]["class_names"] == [
-        "D00",
-        "D01",
-        "D0w0",
-        "D10",
-        "D11",
-        "D20",
-        "D40",
-        "D43",
-        "D44",
-        "D50",
+        "Pothole", "Manhole", "Alligator Crack", "Patch",
     ]
     assert calls["train_stub"]["dataset_yaml_path"] == str(dataset_yaml)
     assert calls["train_stub"]["device_override"] == "cpu"
@@ -109,16 +100,7 @@ def test_real_mode_prepares_split_dataset_before_training(tmp_path: Path) -> Non
     assert result == "real-result"
     assert calls["prepare_split"]["splits_dir"] == "data/splits"
     assert calls["prepare_split"]["class_names"] == [
-        "D00",
-        "D01",
-        "D0w0",
-        "D10",
-        "D11",
-        "D20",
-        "D40",
-        "D43",
-        "D44",
-        "D50",
+        "Pothole", "Manhole", "Alligator Crack", "Patch",
     ]
     assert calls["prepare_split"]["output_path"] == str(dataset_yaml)
     assert calls["train"]["dataset_yaml_path"] == str(dataset_yaml)

@@ -27,8 +27,10 @@ fi
 
 if [[ "${1:-}" == "--track-a" ]]; then
     "$PYTHON_BIN" -m pytest \
-        tests/test_merger.py \
+        tests/test_kaggle_prepare.py \
+        tests/test_merge_sources.py \
         tests/test_splitter.py \
+        tests/test_coco_to_yolo.py \
         tests/test_preprocessor.py \
         tests/test_traditional_cv.py \
         -v --tb=short

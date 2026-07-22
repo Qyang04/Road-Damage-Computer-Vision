@@ -1,23 +1,22 @@
-"""Build side-by-side review images for the merger's dedup decisions.
+"""Build side-by-side review images for merge_sources' dedup decisions.
 
-Reads data/merged/dedup_log.csv (written by src/data/merger.py) and saves
-sample pairs as single JPGs (dropped image on the left, kept image on the
-right) so a human can judge whether the dedup threshold is behaving.
-Samples are spread across the full Hamming-distance range, because the
-highest distances are where false positives (different scenes wrongly
-merged) would live.
+Reads data/merged/dedup_log.csv (written by src/data/merge_sources.py)
+and saves sample pairs as single JPGs (dropped image on the left, kept
+image on the right) so a human can judge whether the dedup threshold is
+behaving. Samples are spread across the full Hamming-distance range,
+because the highest distances are where false positives (different
+scenes wrongly merged) would live.
 
 Usage:
     python scripts/inspect_duplicates.py [--n 24]
-Then copy outputs/dedup_review/ to a machine with a display, e.g.:
-    scp -r hpc:.../outputs/dedup_review ./
+Then copy outputs/dedup_review/ to Google Drive so it can be reviewed
+outside Colab (see COLAB_SETUP_GUIDE.md).
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import sys
 from pathlib import Path
 
 import cv2
@@ -66,12 +65,18 @@ def main() -> None:
 
     log_path = ROOT / "data" / "merged" / "dedup_log.csv"
     if not log_path.exists():
-        sys.exit(
-            f"{log_path} not found - re-run `python -m src.data.merger` "
-            "(the audit log is written during the merge)."
+        print(
+            f"{log_path} not found - either no duplicates were found by "
+            "`python -m src.data.merge_sources` (nothing to review), or "
+            "it hasn't been run yet."
         )
+        return
 
     rows = load_log(log_path)
+    if not rows:
+        print("Dedup log is empty - no duplicates found across sources.")
+        return
+
     dists = [r["hamming_distance"] for r in rows]
     print(f"{len(rows)} dedup decisions logged")
     print(f"Hamming distance distribution: min={min(dists)} "
@@ -96,8 +101,8 @@ def main() -> None:
     print(f"[OK] {written} review images -> {out_dir}")
     print("Left = dropped duplicate, right = kept image. High-distance pairs")
     print("are the ones to scrutinise: if they show DIFFERENT scenes, re-run")
-    print("the merger with a stricter threshold, e.g.:")
-    print("    python -m src.data.merger --threshold 4")
+    print("the merge with a stricter threshold, e.g.:")
+    print("    python -m src.data.merge_sources --threshold 4")
 
 
 if __name__ == "__main__":

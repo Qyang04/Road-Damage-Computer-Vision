@@ -18,10 +18,17 @@ from typing import Any
 
 import numpy as np
 
+from src.models.maskrcnn.mm_config import (
+    BASE_CONFIG,
+    apply_model_overrides,
+    class_names as _class_names,
+    load_base_config,
+    set_image_scale,
+)
 from src.pipeline.schemas import DetectionResult
 
 
-BASE_CONFIG = "mmdet::mask_rcnn/mask-rcnn_r50_fpn_1x_coco.py"
+__all__ = ["BASE_CONFIG", "MaskRCNNPredictor"]
 
 
 class MaskRCNNPredictor:
@@ -36,9 +43,12 @@ class MaskRCNNPredictor:
         detector_builder: Callable[[Any, str, str], Any] | None = None,
         inference_func: Callable[[Any, np.ndarray], Any] | None = None,
         base_config_loader: Callable[[], Any] | None = None,
+        score_threshold: float | None = None,
     ) -> None:
         mrcnn = config["maskrcnn"]
-        self.score_threshold = mrcnn["score_threshold"]
+        self.score_threshold = (
+            float(score_threshold) if score_threshold is not None else mrcnn["score_threshold"]
+        )
         self.class_names = _class_names(config)
 
         # real mmdet functions unless a test hands us fakes
@@ -106,17 +116,20 @@ def _build_inference_cfg(
     needs the weights file to run.
     """
 
-    load_base = base_config_loader or _load_base_config_loader()
-    cfg = load_base()
+    cfg = load_base_config(base_config_loader)
 
-    mrcnn = config["maskrcnn"]
-    num_classes = len(config["classes"])
-    # swap the base config's 80 COCO classes for our 10 damage classes
-    cfg.model.roi_head.bbox_head.num_classes = num_classes
-    cfg.model.roi_head.mask_head.num_classes = num_classes
+    # swap the base config's 80 COCO classes for our 10 damage classes and
     # apply the score/NMS thresholds locked in config.yaml
-    cfg.model.test_cfg.rcnn.score_thr = mrcnn["score_threshold"]
-    cfg.model.test_cfg.rcnn.nms.iou_threshold = mrcnn["nms_threshold"]
+    apply_model_overrides(cfg, config)
+
+    # The base config resizes to COCO's 1333x800. The weights were trained at
+    # the locked 640 square input, and inference_detector builds its pipeline
+    # from test_dataloader.dataset.pipeline, so both have to be moved to 640 —
+    # otherwise every frame is fed to the model at a scale it never saw, and
+    # the FPS that CP4's select_model() compares is measured at the wrong size.
+    img_size = config["preprocessing"]["input_size"]
+    set_image_scale(cfg.test_pipeline, img_size)
+    cfg.test_dataloader.dataset.pipeline = cfg.test_pipeline
     return cfg
 
 
@@ -127,24 +140,11 @@ def _device_str(device: int | str) -> str:
     return device
 
 
-def _class_names(config: dict[str, Any]) -> list[str]:
-    # classes in config.yaml are a dict keyed by string index, put them back in order
-    classes = config["classes"]
-    return [classes[key] for key in sorted(classes, key=int)]
-
-
-def _class_name(class_names: list[str], class_id: int) -> str:
+def _class_name(names: list[str], class_id: int) -> str:
     # fall back to the raw id if the model predicts something out of range
-    if 0 <= class_id < len(class_names):
-        return class_names[class_id]
+    if 0 <= class_id < len(names):
+        return names[class_id]
     return str(class_id)
-
-
-def _load_base_config_loader() -> Callable[[], Any]:
-    # import lazily so this module still imports fine without mmdet/mmengine installed
-    from mmengine.hub import get_config
-
-    return lambda: get_config(BASE_CONFIG)
 
 
 def _load_detector_builder() -> Callable[[Any, str, str], Any]:

@@ -26,10 +26,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from src.models.maskrcnn.mm_config import (
+    BASE_CONFIG,
+    apply_model_overrides,
+    class_names as _class_names,
+    load_base_config,
+    set_image_scale as _set_image_scale,
+)
 
-# MMDetection model-zoo base config for Mask R-CNN R50-FPN (the backbone locked
-# in config.yaml: maskrcnn.backbone: resnet50).
-BASE_CONFIG = "mmdet::mask_rcnn/mask-rcnn_r50_fpn_1x_coco.py"
+
+__all__ = ["BASE_CONFIG", "setup_cfg", "train", "train_phase", "train_stub"]
 
 # COCO-pretrained Mask R-CNN weights used as the phase-1 starting point when
 # config.yaml maskrcnn.pretrained is true (transfer learning onto road damage).
@@ -59,7 +65,8 @@ DEFAULT_WORK_DIR = "runs/maskrcnn"
 MODEL_FINAL_FILENAME = "model_final.pth"
 
 # Real split (published into config.yaml paths.data_splits at CP1). COCO layout.
-DEFAULT_DATA_ROOT = "data/splits"
+# data_root itself is read from config["paths"]["data_splits"] in train()/
+# train_phase() when not passed explicitly — no hardcoded default here.
 DEFAULT_TRAIN_ANN = "train/annotations.json"
 DEFAULT_TRAIN_PREFIX = "train/images/"
 DEFAULT_VAL_ANN = "val/annotations.json"
@@ -99,11 +106,9 @@ def setup_cfg(
     if phase not in (1, 2):
         raise ValueError(f"phase must be 1 or 2, got {phase!r}")
 
-    load_base = base_config_loader or _load_base_config_loader()
-    cfg = load_base()
+    cfg = load_base_config(base_config_loader)
 
     mrcnn = config["maskrcnn"]
-    num_classes = len(config["classes"])
     img_size = config["preprocessing"]["input_size"]
 
     if phase == 1:
@@ -119,15 +124,11 @@ def setup_cfg(
 
     # --- model head: retarget to the 10 road-damage classes + locked thresholds
     cfg.model.backbone.frozen_stages = frozen_stages
-    cfg.model.roi_head.bbox_head.num_classes = num_classes
-    cfg.model.roi_head.mask_head.num_classes = num_classes
+    apply_model_overrides(cfg, config)
     cfg.model.train_cfg.rcnn.sampler.num = mrcnn["roi_heads_batch"]
-    cfg.model.test_cfg.rcnn.score_thr = mrcnn["score_threshold"]
-    cfg.model.test_cfg.rcnn.nms.iou_threshold = mrcnn["nms_threshold"]
 
     # --- dataset wiring (COCO)
-    classes = _class_names(config)
-    metainfo = dict(classes=tuple(classes))
+    metainfo = dict(classes=tuple(_class_names(config)))
 
     cfg.train_dataloader.batch_size = mrcnn["batch_size"]
     cfg.train_dataloader.num_workers = mrcnn["workers"]
@@ -204,10 +205,73 @@ def setup_cfg(
     return cfg
 
 
+def train_phase(
+    config: dict[str, Any],
+    phase: int,
+    *,
+    data_root: str | Path | None = None,
+    work_dir: str | Path = DEFAULT_WORK_DIR,
+    train_ann: str = DEFAULT_TRAIN_ANN,
+    train_prefix: str = DEFAULT_TRAIN_PREFIX,
+    val_ann: str = DEFAULT_VAL_ANN,
+    val_prefix: str = DEFAULT_VAL_PREFIX,
+    max_iters_override: int | None = None,
+    runner_builder: Callable[[Any], Any] | None = None,
+    base_config_loader: Callable[[], Any] | None = None,
+) -> Any:
+    """Run one training phase and return its runner.
+
+    Exists so the two phases can be submitted as separate HPC jobs: phase 2
+    alone is the locked 20,000 iterations and a single job holding both phases
+    can outrun a queue walltime limit. Phase 2 resolves phase 1's newest
+    checkpoint from ``<work_dir>/phase1`` on its own, so the phase-2 job only
+    needs phase 1's output directory to be present — a fresh process is fine.
+    Finishing phase 2 also exports ``model_final.pth``, the CP3 artifact.
+
+    ``data_root`` defaults to ``config["paths"]["data_splits"]`` so this
+    always follows CP1's published split location rather than a stale
+    hardcoded path.
+    """
+
+    if phase not in (1, 2):
+        raise ValueError(f"phase must be 1 or 2, got {phase!r}")
+
+    if data_root is None:
+        data_root = config["paths"]["data_splits"]
+
+    build_runner = runner_builder or _load_runner_builder()
+    work_dir = Path(work_dir)
+    phase_dir = work_dir / f"phase{phase}"
+
+    load_from = None
+    if phase == 2:
+        load_from = _latest_checkpoint(work_dir / "phase1")
+
+    cfg = setup_cfg(
+        config,
+        phase=phase,
+        data_root=data_root,
+        work_dir=phase_dir,
+        train_ann=train_ann,
+        train_prefix=train_prefix,
+        val_ann=val_ann,
+        val_prefix=val_prefix,
+        max_iters_override=max_iters_override,
+        load_from=load_from,
+        base_config_loader=base_config_loader,
+    )
+    runner = build_runner(cfg)
+    runner.train()
+
+    if phase == 2:
+        _export_model_final(phase_dir)
+    return runner
+
+
 def train(
     config: dict[str, Any],
     *,
-    data_root: str | Path = DEFAULT_DATA_ROOT,
+    data_root: str | Path | None = None,
     work_dir: str | Path = DEFAULT_WORK_DIR,
     train_ann: str = DEFAULT_TRAIN_ANN,
     train_prefix: str = DEFAULT_TRAIN_PREFIX,
@@ -222,45 +286,27 @@ def train(
     Phase 1 trains with the backbone frozen from the pretrained COCO weights
     for the locked 5,000 iters; phase 2 resumes from phase 1's final
     checkpoint with the backbone unfrozen for the locked 20,000 iters.
+
+    ``data_root`` defaults to ``config["paths"]["data_splits"]`` (see
+    ``train_phase``) when not passed explicitly.
     """
 
-    build_runner = runner_builder or _load_runner_builder()
-    work_dir = Path(work_dir)
+    if data_root is None:
+        data_root = config["paths"]["data_splits"]
 
-    phase1_dir = work_dir / "phase1"
-    cfg1 = setup_cfg(
-        config,
-        phase=1,
+    phase_kwargs = dict(
         data_root=data_root,
-        work_dir=phase1_dir,
+        work_dir=work_dir,
         train_ann=train_ann,
         train_prefix=train_prefix,
         val_ann=val_ann,
         val_prefix=val_prefix,
         max_iters_override=max_iters_override,
+        runner_builder=runner_builder,
         base_config_loader=base_config_loader,
     )
-    runner1 = build_runner(cfg1)
-    runner1.train()
-
-    phase1_ckpt = _latest_checkpoint(phase1_dir)
-    cfg2 = setup_cfg(
-        config,
-        phase=2,
-        data_root=data_root,
-        work_dir=work_dir / "phase2",
-        train_ann=train_ann,
-        train_prefix=train_prefix,
-        val_ann=val_ann,
-        val_prefix=val_prefix,
-        max_iters_override=max_iters_override,
-        load_from=phase1_ckpt,
-        base_config_loader=base_config_loader,
-    )
-    runner2 = build_runner(cfg2)
-    runner2.train()
-    _export_model_final(work_dir / "phase2")
-    return runner2
+    train_phase(config, 1, **phase_kwargs)
+    return train_phase(config, 2, **phase_kwargs)
 
 
 def train_stub(
@@ -298,15 +344,6 @@ def _milestones(max_iters: int) -> list[int]:
     return [step for step in steps if 0 < step < max_iters] or [max(max_iters - 1, 1)]
 
 
-def _set_image_scale(pipeline: list[dict[str, Any]], img_size: int) -> None:
-    """Point every Resize transform in a pipeline at the locked square input."""
-
-    for transform in pipeline:
-        if transform.get("type") == "Resize":
-            transform["scale"] = (img_size, img_size)
-            transform["keep_ratio"] = True
-
-
 def _latest_checkpoint(work_dir: str | Path) -> str:
     """Resolve the newest checkpoint MMEngine wrote for a finished phase."""
 
@@ -337,17 +374,6 @@ def _export_model_final(phase2_dir: str | Path) -> str:
     final_path = phase2_dir / MODEL_FINAL_FILENAME
     shutil.copy2(best_ckpt, final_path)
     return str(final_path)
-
-
-def _class_names(config: dict[str, Any]) -> list[str]:
-    classes = config["classes"]
-    return [classes[key] for key in sorted(classes, key=int)]
-
-
-def _load_base_config_loader() -> Callable[[], Any]:
-    from mmengine.hub import get_config
-
-    return lambda: get_config(BASE_CONFIG)
 
 
 def _load_runner_builder() -> Callable[[Any], Any]:

@@ -116,6 +116,68 @@ def test_coco_to_yolo_seg_rejects_invalid_polygon_shape(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="even number"):
         coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
 
+def test_coco_to_yolo_seg_clamps_points_slightly_outside_bounds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Real exported datasets (e.g. Roboflow's COCO Segmentation export)
+    # can have a polygon point a fraction of a pixel outside the image
+    # due to resize/export rounding — this must be clamped, not rejected.
+    coco_json_path = tmp_path / "instances.json"
+    coco_json_path.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "edge.jpg", "width": 640, "height": 640}
+                ],
+                "annotations": [
+                    {
+                        "id": 642,
+                        "image_id": 1,
+                        "category_id": 0,
+                        # x=642.0 is 2px past the 640-wide image's edge.
+                        "segmentation": [[600.0, 600.0, 642.0, 241.99992, 600.0, 100.0]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    labels_out_dir = tmp_path / "labels"
+    coco_to_yolo_seg(coco_json_path, labels_out_dir)
+
+    line = (labels_out_dir / "edge.txt").read_text(encoding="utf-8").strip()
+    parts = line.split()
+    assert all(0.0 <= float(value) <= 1.0 for value in parts[1:])
+    # x=642.0 clamped to 640.0 -> normalised to exactly 1.0.
+    assert parts[3] == "1.000000"
+
+    captured = capsys.readouterr()
+    assert "clamped 1 polygon point" in captured.out
+
+def test_coco_to_yolo_seg_rejects_non_finite_coordinates(tmp_path: Path) -> None:
+    coco_json_path = tmp_path / "nan_instances.json"
+    coco_json_path.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "bad.jpg", "width": 640, "height": 640}
+                ],
+                "annotations": [
+                    {
+                        "id": 1,
+                        "image_id": 1,
+                        "category_id": 0,
+                        "segmentation": [[10.0, 10.0, float("nan"), 20.0, 30.0, 30.0]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="non-finite"):
+        coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
 
 def test_coco_to_yolo_seg_rejects_zero_area_polygon(tmp_path: Path) -> None:
     coco_json_path = tmp_path / "zero_area_instances.json"
@@ -252,3 +314,12 @@ def test_prepare_yolo_split_dataset_converts_track_a_split_layout(
             "1 0.000000 0.000000 1.000000 0.000000 "
             "1.000000 1.000000 0.000000 1.000000"
         )
+
+def test_prepare_yolo_split_dataset_raises_if_split_missing(tmp_path: Path) -> None:
+    splits_dir = tmp_path / "splits"
+    (splits_dir / "train" / "images").mkdir(parents=True)
+    (splits_dir / "train" / "annotations.json").write_text("{}", encoding="utf-8")
+    # val/ and test/ deliberately not created.
+
+    with pytest.raises(FileNotFoundError, match="CP1 real dataset is not ready"):
+        prepare_yolo_split_dataset(splits_dir, ["D00", "D40"])
