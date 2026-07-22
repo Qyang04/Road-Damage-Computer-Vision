@@ -1,6 +1,6 @@
 paths:
   data_raw: data/raw
-  data_merged: data/merged
+  data_filtered: data/filtered
   data_splits: data/splits
   data_stub: data/stub
   dashcam_videos: data/dashcam/videos
@@ -9,31 +9,21 @@ paths:
   outputs: outputs
 
 dataset:
-  roboflow_workspace_uag: uag-da43f
-  roboflow_project_uag: road-damage-tmjyb
-  roboflow_version_uag: 2
-  roboflow_workspace_mithun: mithunjayakumar
-  roboflow_project_mithun: road-damage-yeyxs
-  roboflow_version_mithun: 1
-  roboflow_workspace_finder: personal-workspace-yfzt2
-  roboflow_project_finder: road-damage-finder
-  roboflow_version_finder: 1
+  # Kaggle "Road Damage" dataset (Rome + Sacrofano), 2,009 images, COCO
+  # format. Downloaded manually and placed on Google Drive — see
+  # COLAB_SETUP_GUIDE.md. Crack (source class 1) is dropped entirely by
+  # src/data/kaggle_prepare.py; the two remaining classes are remapped
+  # onto consecutive ids below.
+  source_name: kaggle_road_damage_rome_sacrofano
+  expected_raw_images: 2009
   train_ratio: 0.70
   val_ratio: 0.15
   test_ratio: 0.15
   random_seed: 42
 
 classes:
-  0: D00
-  1: D01
-  2: D0w0
-  3: D10
-  4: D11
-  5: D20
-  6: D40
-  7: D43
-  8: D44
-  9: D50
+  0: Pothole
+  1: Manhole
 
 preprocessing:
   input_size: 640

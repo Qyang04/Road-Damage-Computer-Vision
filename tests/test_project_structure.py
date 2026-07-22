@@ -61,11 +61,13 @@ def test_config_has_day_zero_stub_and_evaluation_keys() -> None:
     assert config["maskrcnn"]["phase1_epochs"] == 5
     assert config["maskrcnn"]["phase2_epochs"] == 20
 
-def test_unified_class_mapping_has_ten_classes() -> None:
+def test_unified_class_mapping_has_two_classes() -> None:
+    # Post-pivot: Kaggle Rome/Sacrofano dataset, Crack dropped -> Pothole, Manhole.
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
 
-    assert len(config["classes"]) == 10
+    assert len(config["classes"]) == 2
+    assert set(config["classes"].values()) == {"Pothole", "Manhole"}
 
 def test_detection_result_contract_shape() -> None:
     mask = np.zeros((640, 640), dtype=np.uint8)

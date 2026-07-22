@@ -1,0 +1,177 @@
+# Track A on Google Colab — setup guide
+
+This replaces the old HPC/Roboflow workflow. The dataset is now a single
+Kaggle dataset (Rome + Sacrofano road damage, 2,009 images, classes
+Pothole / Crack / Manhole) that you download manually and store on
+Google Drive; Colab does the processing against it.
+
+## 1. Why Drive, and what goes where
+
+Colab's local disk (`/content/...` outside `/content/drive/`) is wiped
+every time the runtime recycles. Drive is the only thing that persists
+across sessions, so:
+
+- **Raw dataset** (the thing you can't regenerate) lives on Drive.
+- **The git repo / code** is cloned fresh into `/content/` each session
+  — it's cheap to re-clone, no need to keep it on Drive.
+- **Derived data** (filtered COCO, splits) can go either way. Recommended:
+  regenerate it each session from the raw copy on Drive (a few seconds
+  for 2,009 images) rather than storing it on Drive too — keeps Drive
+  usage small and avoids stale-split bugs if you re-run with a code
+  change.
+
+### Folder to create in Google Drive
+
+In **My Drive**, create:
+
+```
+RoadDamageCV/
+└── data/
+    └── raw/
+        └── kaggle_road_damage/
+            ├── images/                  <- all 2,009 .jpg files, flat
+            └── annotations_coco.json    <- COCO annotations from Kaggle
+```
+
+Download the dataset from Kaggle to your laptop, unzip it, and upload
+just those two items (`images/` folder and `annotations_coco.json`) into
+`RoadDamageCV/data/raw/kaggle_road_damage/` via the Drive web UI or the
+Drive desktop sync app. You do not need to upload `/labels`,
+`/labels-YOLO`, or the dataset's own conversion scripts — this repo's
+pipeline works from `annotations_coco.json` only and regenerates YOLO
+labels itself later (for Track B) after Crack is removed.
+
+If Drive's web upload is slow for ~2,000 files, zip `images/` before
+uploading and unzip it in Colab instead (cell 3 below shows both paths).
+
+## 2. Colab notebook — cells in order
+
+Create a new notebook (colab.research.google.com -> New notebook) and
+set **Runtime -> Change runtime type -> GPU** if you'll also be
+training, not just preparing data.
+
+### Cell 1 — mount Drive
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+```
+
+You'll get a browser auth popup the first time; approve it. After this,
+`/content/drive/MyDrive/RoadDamageCV/...` is your Drive folder from
+step 1.
+
+### Cell 2 — clone the repo and install dependencies
+
+```python
+%cd /content
+!git clone https://github.com/Qyang04/Road-Damage-Computer-Vision.git
+%cd /content/Road-Damage-Computer-Vision
+!git checkout Track-A
+!pip install -q -r requirements-dev.txt
+```
+
+Colab already ships torch/opencv/numpy etc., so this is mostly a no-op
+plus pytest/ruff — it should take well under a minute.
+
+### Cell 3 — get the raw dataset from Drive into the repo's working copy
+
+```python
+import shutil
+from pathlib import Path
+
+drive_raw = Path("/content/drive/MyDrive/RoadDamageCV/data/raw/kaggle_road_damage")
+local_raw = Path("/content/Road-Damage-Computer-Vision/data/raw/kaggle_road_damage")
+local_raw.parent.mkdir(parents=True, exist_ok=True)
+
+# Copying (not symlinking) onto local disk makes the thousands of small
+# file reads during dedup/hash/copy steps fast — Drive-backed I/O for
+# many small files is slow over FUSE.
+if local_raw.exists():
+    shutil.rmtree(local_raw)
+shutil.copytree(drive_raw, local_raw)
+print("Copied", sum(1 for _ in (local_raw / "images").glob("*")), "images")
+```
+
+If you uploaded a zip instead of a folder, replace the `copytree` call
+with:
+
+```python
+!cp /content/drive/MyDrive/RoadDamageCV/data/raw/kaggle_road_damage.zip /content/
+!unzip -q /content/kaggle_road_damage.zip -d /content/Road-Damage-Computer-Vision/data/raw/kaggle_road_damage
+```
+
+### Cell 4 — run the pipeline
+
+```python
+!bash scripts/prepare_dataset.sh --full
+```
+
+Expected output: a raw-stage report (2,009 images, 3 raw classes), then
+"Removing Crack class..." with counts of dropped annotations and
+kept-as-background images, then the 70/15/15 split report with
+per-class counts for `Pothole` and `Manhole` only.
+
+### Cell 5 — sanity-check the code (optional but recommended once)
+
+```python
+!bash scripts/check_code.sh
+```
+
+Should print `68 passed` (no data or GPU required — these run against
+fabricated stub data).
+
+### Cell 6 — traditional-CV baseline (optional, Track A5)
+
+```python
+!bash scripts/run_baseline_eval.sh
+```
+
+Writes `outputs/reports/baseline_metrics.json`. Expect a very low mAP —
+that's the intended result, demonstrating that classical CV (Otsu/Canny)
+is inadequate for this task and motivating the learned models in
+Tracks B/C.
+
+### Cell 7 — persist results back to Drive before the session ends
+
+Colab disconnects idle runtimes and wipes `/content/`. If you want to
+keep the filtered/split dataset without re-running Cell 4 next time:
+
+```python
+import shutil
+shutil.copytree(
+    "/content/Road-Damage-Computer-Vision/data",
+    "/content/drive/MyDrive/RoadDamageCV/data_processed",
+    dirs_exist_ok=True,
+)
+```
+
+(Kept separate from `data/raw/` on Drive so a bad re-run never
+overwrites your only copy of the original download.)
+
+## 3. Handing off to Tracks B/C in Colab
+
+Whoever trains YOLOv11 or Mask R-CNN needs `data/splits/` in the same
+session (or restored from `RoadDamageCV/data_processed/splits` on
+Drive via the same copy pattern as Cell 7, reversed). Since Colab
+sessions aren't shared, the practical handoff is: each teammate mounts
+their own Drive, copies `RoadDamageCV/data/raw/kaggle_road_damage/` in,
+and runs `bash scripts/prepare_dataset.sh --full` themselves — it's
+deterministic (seed 42) so everyone gets byte-identical splits from the
+same raw input.
+
+## 4. What changed from the old (Roboflow/HPC) workflow
+
+- `src/data/downloader.py` and `src/data/merger.py` are removed — no
+  more downloading/merging three separate Roboflow projects.
+- `src/data/kaggle_prepare.py` is new — it only removes the Crack class
+  and remaps `Pothole -> 0`, `Manhole -> 1`.
+- `config.yaml` -> `classes` is now `{0: Pothole, 1: Manhole}` (was the
+  10-class D-code taxonomy). `paths.data_merged` is renamed
+  `paths.data_filtered` to match the new step's meaning.
+- `scripts/download_datasets.sh` is removed; use
+  `scripts/prepare_dataset.sh` instead.
+- The traditional-CV baseline (`src/evaluation/metrics.py`) now scores
+  only Pothole detections against Pothole ground truth — Crack
+  detections from the CV heuristic are discarded since there is no
+  ground-truth Crack class left to match them against.

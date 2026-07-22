@@ -9,8 +9,11 @@ from geopy.distance import geodesic
 def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
     """
     Runs the Track A traditional CV baseline over a COCO test split and
-    reports bbox mAP via pycocotools. Class mapping is crude by design:
-    "pothole" -> D40 (6), "crack" -> D00 (0).
+    reports bbox mAP via pycocotools. The dataset's Crack class was dropped
+    (see src/data/kaggle_prepare.py), so only "pothole" detections are
+    scored against the ground truth's Pothole class (id 0); "crack"
+    detections from the CV heuristic are discarded since there is no
+    ground-truth class left for them to match.
     """
     import cv2
     from pycocotools.coco import COCO
@@ -24,9 +27,11 @@ def evaluate_baseline(test_split_dir: str, gt_json: str, config: dict) -> dict:
         if frame is None:
             continue
         for det in detect(frame, config):
+            if det.class_name != "pothole":
+                continue
             coco_dt_list.append({
                 "image_id": img_info["id"],
-                "category_id": 6 if det.class_name == "pothole" else 0,
+                "category_id": 0,
                 "bbox": list(det.bbox),
                 "score": 1.0,
             })

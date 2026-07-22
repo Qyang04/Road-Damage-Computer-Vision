@@ -1,33 +1,73 @@
-# Dataset preparation — HPC or local
+# Dataset preparation — Google Colab / Google Drive
 
-One-time environment setup:
+Track A now runs on a single, manually-downloaded Kaggle dataset instead
+of the three Roboflow sources. See `COLAB_SETUP_GUIDE.md` for the full
+Colab notebook walkthrough — this file is the quick command reference.
 
-```bash
-pip install -r requirements-dev.txt
-cp .env.example .env
-# Now EDIT .env and paste your own Roboflow private API key:
-#   https://app.roboflow.com -> Settings -> API Keys
-# .env is gitignored — never commit or push your key.
+## 1. Get the dataset onto Google Drive
+
+Download the Kaggle "Road Damage" dataset (Rome + Sacrofano, 2,009
+images; classes Pothole / Crack / Manhole) yourself from Kaggle, unzip
+it locally, and upload it into your Google Drive at:
+
+```
+My Drive/RoadDamageCV/data/raw/kaggle_road_damage/
+├── images/                  <- all 2,009 .jpg files
+└── annotations_coco.json    <- COCO annotations (pixel bbox + polygon)
 ```
 
-Build the dataset (download -> merge/dedup -> 70/15/15 split -> status report):
+You only need `images/` and `annotations_coco.json` — the dataset's own
+`/labels`, `/labels-YOLO`, and conversion scripts are not used; this
+repo's `src/data/coco_to_yolo.py` regenerates YOLO labels later from the
+filtered COCO JSON, after the Crack class has been removed.
 
-```bash
-bash scripts/download_datasets.sh --full
+## 2. One-time environment setup (in a Colab cell)
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+
+!git clone https://github.com/Qyang04/Road-Damage-Computer-Vision.git
+%cd Road-Damage-Computer-Vision
+!git checkout Track-A
+!pip install -q -r requirements-dev.txt
 ```
 
-Do NOT pass a threshold number after `--full` — the default dedup threshold (5)
-was validated by visually reviewing removed duplicate pairs; changing it produces
-a different dataset than the canonical one used for training and reported results.
-
-Verify and (optionally) record the traditional-CV baseline:
+## 3. Build the dataset (remove Crack -> stratified split -> status report)
 
 ```bash
-bash scripts/check_code.sh               # 68-test suite, needs no data/API key
-python scripts/check_dataset_status.py   # re-run anytime, incl. mid-download
-bash scripts/run_baseline_eval.sh        # baseline mAP -> outputs/reports/
+!bash scripts/prepare_dataset.sh --full
 ```
 
-Note: the canonical dataset for training and reported results is the copy on the
-HPC (`data/splits/`). A rebuild elsewhere is equivalent in quality but not
-byte-identical (dedup depends on file iteration order) — fine for development.
+This runs, in order:
+1. `python -m src.data.kaggle_prepare` — drops every Crack annotation,
+   remaps the surviving classes to `0: Pothole`, `1: Manhole`, copies
+   images across to `data/filtered/`.
+2. `python -m src.data.splitter` — stratified 70/15/15 split by each
+   image's dominant class, seed 42, into `data/splits/`.
+3. `python scripts/check_dataset_status.py` — reports raw / filtered /
+   split counts and class balance.
+
+Do NOT skip step 1 by pointing the splitter directly at the raw
+dataset — the raw COCO JSON still has Crack annotations in it.
+
+## 4. Verify and (optionally) record the traditional-CV baseline
+
+```bash
+!bash scripts/check_code.sh               # 68-test suite, needs no data
+!python scripts/check_dataset_status.py   # re-run anytime
+!bash scripts/run_baseline_eval.sh        # baseline mAP -> outputs/reports/
+```
+
+## Notes
+
+- `config.yaml` -> `paths.data_raw/data_filtered/data_splits` point at
+  `data/raw`, `data/filtered`, `data/splits` relative to the repo root —
+  in Colab that's `/content/Road-Damage-Computer-Vision/data/...` unless
+  you symlink those paths onto Drive (see COLAB_SETUP_GUIDE.md for why
+  that's usually not what you want).
+- Colab sessions are ephemeral: anything written under `/content/` (not
+  under `/content/drive/`) disappears when the runtime disconnects.
+  Push `data/splits/` metadata or copy the finished `data/` tree back to
+  Drive before your session ends if you need it later without re-running
+  step 3.
