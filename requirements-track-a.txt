@@ -6,8 +6,8 @@
 # downloads and the numpy/scipy downgrade conflicts that pulling in the
 # full requirements-dev.txt causes against Colab's preinstalled packages.
 #
-# Covers: src/data/kaggle_prepare.py, splitter.py, preprocessor.py,
-# augmentor.py, src/models/baseline/traditional_cv.py,
+# Covers: src/data/kaggle_prepare.py, merge_sources.py, splitter.py,
+# preprocessor.py, augmentor.py, src/models/baseline/traditional_cv.py,
 # src/evaluation/metrics.py::evaluate_baseline(), and
 # `bash scripts/check_code.sh --track-a`.
 #
@@ -19,5 +19,6 @@ albumentations>=1.4
 pycocotools>=2.0.7
 geopy>=2.4
 scikit-learn>=1.5
+imagehash>=4.3
 pyyaml>=6.0
 pytest>=8.0

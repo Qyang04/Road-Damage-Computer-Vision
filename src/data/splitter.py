@@ -141,7 +141,7 @@ if __name__ == "__main__":
     with open("config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    merged = Path(cfg["paths"]["data_filtered"])
+    merged = Path(cfg["paths"]["data_merged"])
     split_dataset(
         merged_coco_path=merged / "annotations" / "instances.json",
         images_dir=merged / "images",

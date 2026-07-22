@@ -217,6 +217,6 @@ if __name__ == "__main__":
     remove_crack_class(
         raw_coco_path=raw_dir / "annotations_coco.json",
         raw_images_dir=raw_dir / "images",
-        output_dir=cfg["paths"]["data_filtered"],
+        output_dir=cfg["paths"]["data_kaggle_prepared"],
         raw_labels_dir=raw_dir / "labels",
     )

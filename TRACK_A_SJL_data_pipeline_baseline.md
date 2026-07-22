@@ -6,6 +6,57 @@
 
 ---
 
+## ⚠️ Update (2026-07-22): merging in a second dataset, RDD Dataset 11
+
+The single-Kaggle-source dataset above reached CP1, but the project
+wants Alligator Crack and Patch as real trainable/testable/evaluable
+classes too, which Kaggle doesn't have. **RDD Dataset 11** (Roboflow,
+workspace "YOLO", 616 images, classes Pothole/Alligator Crack/Patch) is
+merged in alongside Kaggle. `Pothole` from both sources is matched by
+name and collapsed into one class — not double-counted as two — while
+`Manhole` (Kaggle-only) and `Alligator Crack`/`Patch` (RDD-only) stay
+distinct. Final taxonomy: `{0: Pothole, 1: Manhole, 2: Alligator Crack,
+3: Patch}`.
+
+New/changed code:
+
+- `src/data/merge_sources.py` (new) — takes any number of per-source
+  `(coco_path, images_dir)` pairs, matches categories across sources by
+  a normalized name key (lowercased, hyphens/underscores collapsed to
+  spaces — so `"alligator-crack"` matches `"Alligator Crack"`), and
+  writes one unified COCO dataset. Also deduplicates near-identical
+  images **across** sources via perceptual hashing (phash, same
+  approach the original 3-Roboflow pipeline used, reinstated now that
+  multiple sources exist again) — an audit log (`dedup_log.csv`) and
+  `scripts/inspect_duplicates.py` (also reinstated) let this be
+  reviewed rather than trusted blindly.
+- `config.yaml`: `classes` is now the 4-class taxonomy.
+  `paths.data_filtered` is renamed `paths.data_kaggle_prepared`
+  (`data/prepared/kaggle`) — Kaggle's Crack-removal output is now an
+  *intermediate* stage, not the final one. New `paths.data_merged`
+  (`data/merged`) is the final pre-split output; `splitter.py`'s
+  `__main__` reads from there now instead of `data_filtered`.
+- `scripts/prepare_dataset.sh` now runs `kaggle_prepare` ->
+  `merge_sources` -> dedup review -> `splitter`.
+- RDD's raw export ships **real segmentation polygons natively**
+  (Roboflow's COCO Segmentation format) — no bbox-only workaround
+  needed for this source, unlike Kaggle.
+- Per the user's explicit request, dedup review images
+  (`outputs/dedup_review/`) are also synced to Google Drive (Colab
+  Cell 8), not just left on the ephemeral Colab local disk, so they can
+  be reviewed from the Drive web UI directly.
+
+See `COLAB_SETUP_GUIDE.md` for the updated Drive folder layout and
+Colab cells (RDD download instructions, updated pipeline cell, dedup
+review cell, updated Drive-sync cell).
+
+Status: **code complete and tested (84/84)**, not yet re-run against
+the real RDD Dataset 11 download. Once run, this file's CP1 numbers
+below (Kaggle-only, 2,009 raw / 2,218 annotations / 2-class) need
+updating again with the merged 4-class real counts.
+
+---
+
 ## ⚠️ Update (2026-07-22): annotations_coco.json is bbox-only — masks come from labels/
 
 Confirmed by inspecting a live annotation from the real dataset:
@@ -332,11 +383,19 @@ in Tracks B/C.
 - [x] Synced `data/filtered` + `data/splits` to `RoadDamageCV/data/` on
       Drive (Cell 7) — teammates can pull the processed dataset without
       re-running the pipeline
-- [x] **CP1 reached**: `config.yaml -> paths.data_splits` = `data/splits`,
-      `classes` = `{0: Pothole, 1: Manhole}` — Tracks B and C's
-      `num_classes` follows `config.yaml -> classes` automatically, no
-      code change needed on their end
-- [ ] Second dataset (RDD Dataset 11 — pothole/alligator-crack/patch,
-      Roboflow COCO Segmentation export) still to be downloaded and
-      merged in — taxonomy-unification design not yet started (see
-      conversation for the Pothole-across-sources / patch-class questions)
+- [x] **CP1 reached (single Kaggle source)**: `config.yaml ->
+      paths.data_splits` = `data/splits` — since superseded by the
+      merge below, taxonomy is no longer `{0: Pothole, 1: Manhole}`
+- [x] `src/data/merge_sources.py` written and tested — merges Kaggle +
+      RDD Dataset 11 onto the fixed 4-class taxonomy
+      (`Pothole, Manhole, Alligator Crack, Patch`), Pothole unified by
+      name across sources, cross-source dedup with audit log
+- [ ] **Not yet done**: download the real RDD Dataset 11 (v2, COCO
+      Segmentation) to Drive and run
+      `bash scripts/prepare_dataset.sh --full` against both real
+      sources — record real merged counts, per-class split balance,
+      eyeball `outputs/dedup_review/`, and re-record the A5 baseline
+      mAP for the 4-class taxonomy
+- [ ] **CP1 re-trigger pending** on the above: once done, re-notify
+      Tracks B and C — `num_classes` (now 4) follows `config.yaml ->
+      classes` automatically, no code change needed on their end

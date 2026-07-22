@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Track A — prepare the Kaggle road damage dataset (post-pivot).
+# Track A — prepare the merged multi-source road damage dataset.
 #
-# Assumes the Kaggle dataset has already been downloaded manually and
-# placed at data/raw/kaggle_road_damage/ (locally, on the HPC, or under
-# Google Drive when run from a Colab cell with `!bash ...`).
-# See COLAB_SETUP_GUIDE.md for the Drive folder layout.
+# Sources (both must already be downloaded and placed on Drive/local
+# disk — see COLAB_SETUP_GUIDE.md):
+#   Kaggle Rome/Sacrofano (Pothole, Manhole)         - data/raw/kaggle_road_damage
+#   RDD Dataset 11, Roboflow v2 (Pothole, Alligator  - data/raw/rdd_road_damage
+#     Crack, Patch)
 #
 # Usage:
-#   bash scripts/prepare_dataset.sh          # A1 status check only
-#   bash scripts/prepare_dataset.sh --full   # + remove Crack class + split
+#   bash scripts/prepare_dataset.sh              # status check only
+#   bash scripts/prepare_dataset.sh --full       # + prepare + merge + split
+#   bash scripts/prepare_dataset.sh --full 4     # same, custom dedup threshold
 set -euo pipefail
+
+DEDUP_THRESHOLD="${2:-5}"
 
 cd "$(dirname "$0")/.."
 
@@ -18,8 +22,17 @@ python scripts/check_dataset_status.py
 
 if [[ "${1:-}" == "--full" ]]; then
     echo
-    echo "=== A2: Removing Crack class, remapping Pothole/Manhole ==="
+    echo "=== A2a: Kaggle - removing Crack class, attaching segmentation ==="
     python -m src.data.kaggle_prepare
+
+    echo
+    echo "=== A2b: Merging Kaggle + RDD Dataset 11 (dedup threshold ${DEDUP_THRESHOLD}) ==="
+    python -m src.data.merge_sources --threshold "${DEDUP_THRESHOLD}"
+
+    echo
+    echo "=== A2c: Dedup review samples (eyeball these!) ==="
+    rm -rf outputs/dedup_review
+    python scripts/inspect_duplicates.py
 
     echo
     echo "=== A3: Stratified 70/15/15 split ==="
@@ -34,9 +47,13 @@ if [[ "${1:-}" == "--full" ]]; then
     echo "CP1 HANDOFF CHECKLIST:"
     echo "  1. Review the status output above: ratios ~70/15/15, class"
     echo "     balance sane, no disk/JSON mismatches."
-    echo "  2. Confirm config.yaml classes are now {0: Pothole, 1: Manhole}."
-    echo "  3. Point Lui (Track B) and Irene (Track C) at data/splits/."
-    echo "  4. Optional: record the A5 baseline number:"
+    echo "  2. Eyeball outputs/dedup_review/ - high-Hamming-distance"
+    echo "     pairs should still look like genuine near-duplicates, not"
+    echo "     two different scenes. Re-run with --full <threshold> if not."
+    echo "  3. Confirm config.yaml classes are the 4-class taxonomy"
+    echo "     (Pothole, Manhole, Alligator Crack, Patch)."
+    echo "  4. Point Lui (Track B) and Irene (Track C) at data/splits/."
+    echo "  5. Optional: record the A5 baseline number:"
     echo "         bash scripts/run_baseline_eval.sh"
     echo "------------------------------------------------------------"
 fi
