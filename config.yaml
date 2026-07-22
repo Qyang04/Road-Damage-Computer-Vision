@@ -85,6 +85,25 @@ maskrcnn:
   workers: 4
   device: 0
 
+mit_mask2former:
+  # Provisional Stage A rendering threshold; select/freeze it on validation later.
+  score_threshold: 0.05
+  device: 0
+  # Bounded CP1 overfit settings. These are engineering-only, not final-training
+  # hyperparameters. AMP stays off until the optimizer-step smoke passes.
+  batch_size: 1
+  workers: 2
+  learning_rate: 0.00001
+  weight_decay: 0.05
+  overfit_max_iters: 1000
+  overfit_val_interval: 100
+  checkpoint_interval: 100
+  seed: 42
+  # PyTorch 2.1 lacks deterministic CUDA implementations used by Mask2Former.
+  # Keep the run seeded and auditable without strict kernel enforcement.
+  strict_determinism: false
+  amp: false
+
 geotagging:
   cluster_radius_m: 10
   severity_low_threshold: 0.33
