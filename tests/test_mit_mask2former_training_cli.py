@@ -28,7 +28,15 @@ def test_training_cli_maps_build_arguments_without_starting_training(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     project_config = tmp_path / "config.yaml"
-    project_config.write_text("mit_mask2former: {}\n", encoding="utf-8")
+    project_config.write_text(
+        "classes:\n"
+        "  0: Pothole\n"
+        "  1: Manhole\n"
+        "  2: Alligator Crack\n"
+        "  3: Patch\n"
+        "mit_mask2former: {}\n",
+        encoding="utf-8",
+    )
     observed: dict[str, Any] = {}
 
     def runner(config: dict[str, Any], spec: Any, **kwargs: Any) -> dict[str, object]:
@@ -70,6 +78,12 @@ def test_training_cli_maps_build_arguments_without_starting_training(
     assert observed["resume"] is False
     assert observed["device"] == 0
     assert observed["spec"].ann_file == "overfit/annotations.json"
+    assert observed["spec"].classes == (
+        "Pothole",
+        "Manhole",
+        "Alligator Crack",
+        "Patch",
+    )
     assert "[OK] MiT-Mask2Former build gate passed" in capsys.readouterr().out
 
 

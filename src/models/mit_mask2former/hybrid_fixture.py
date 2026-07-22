@@ -26,7 +26,7 @@ def run_mit_b0_mask2former_fixture(
     image_height: int = 128,
     image_width: int = 160,
 ) -> dict[str, object]:
-    """Build the ten-class hybrid and run one synthetic loss/backward pass."""
+    """Build the current-class hybrid and run one synthetic loss/backward pass."""
 
     if (
         image_height < 64

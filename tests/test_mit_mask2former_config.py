@@ -140,6 +140,20 @@ def test_prepare_mit_config_changes_only_locked_hybrid_contract() -> None:
     }
 
 
+def test_prepare_mit_config_uses_verified_dataset_class_count() -> None:
+    model_config, evidence = prepare_mit_b0_mask2former_config(
+        _official_config(),
+        num_things_classes=3,
+    )
+
+    head = model_config["panoptic_head"]
+    fusion_head = model_config["panoptic_fusion_head"]
+    assert head["num_things_classes"] == 3
+    assert head["loss_cls"]["class_weight"] == [1.0] * 3 + [0.1]
+    assert fusion_head["num_things_classes"] == 3
+    assert evidence["num_things_classes"] == 3
+
+
 def test_prepare_mit_config_rejects_unexpected_official_batch_padding() -> None:
     config = _official_config()
     config["model"]["data_preprocessor"]["batch_augments"][0]["size"] = (
