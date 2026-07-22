@@ -48,6 +48,17 @@ def report_raw(raw_dir: Path, expected: int) -> None:
     status = "[x] complete    " if n >= expected else f"[~] {n / expected:5.1%}"
     print(f"  {status}  {n:>6}/{expected} images, annotations_coco.json present")
 
+    labels_dir = ds_dir / "labels"
+    n_label_files = len(list(labels_dir.glob("*.txt"))) if labels_dir.exists() else 0
+    if n_label_files == 0:
+        print(
+            "  [!] labels/ is missing or empty — annotations_coco.json has no "
+            "segmentation field (bbox only), so instance segmentation needs "
+            "labels/*.txt polygons. Upload labels/ before running kaggle_prepare."
+        )
+    else:
+        print(f"  [x] labels/  {n_label_files} polygon files present")
+
     with coco_path.open(encoding="utf-8") as f:
         coco = json.load(f)
     cat_names = {c["id"]: c["name"] for c in coco["categories"]}

@@ -30,16 +30,32 @@ RoadDamageCV/
     └── raw/
         └── kaggle_road_damage/
             ├── images/                  <- all 2,009 .jpg files, flat
-            └── annotations_coco.json    <- COCO annotations from Kaggle
+            ├── labels/                  <- one .txt quad-polygon file per image
+            └── annotations_coco.json    <- COCO bbox annotations from Kaggle
 ```
 
 Download the dataset from Kaggle to your laptop, unzip it, and upload
-just those two items (`images/` folder and `annotations_coco.json`) into
+`images/`, `labels/`, and `annotations_coco.json` into
 `RoadDamageCV/data/raw/kaggle_road_damage/` via the Drive web UI or the
-Drive desktop sync app. You do not need to upload `/labels`,
-`/labels-YOLO`, or the dataset's own conversion scripts — this repo's
-pipeline works from `annotations_coco.json` only and regenerates YOLO
-labels itself later (for Track B) after Crack is removed.
+Drive desktop sync app.
+
+**`labels/` is required, not optional**, despite the dataset's own README
+listing it under "advanced usage": `annotations_coco.json` ships **bbox
+only** — verified by inspecting a live annotation
+(`{'id', 'image_id', 'category_id', 'bbox', 'area', 'iscrowd'}`, no
+`segmentation` key at all). Since this project needs instance
+segmentation, `src/data/kaggle_prepare.py` pulls the 4-point
+quadrilateral polygon for each object from `labels/{image_stem}.txt` and
+attaches it as that annotation's COCO `segmentation` field before
+Crack-removal and splitting. Skip uploading `labels-YOLO/` and the
+dataset's own conversion scripts — this repo regenerates YOLO labels
+itself later (for Track B) from the filtered+segmented COCO JSON.
+
+Note for the report: these are coarse 4-point quadrilateral masks, not
+freeform pixel-accurate polygons — a reasonable approximation for the
+roughly-convex Pothole and Manhole classes you're keeping, though it
+would have under-fit Crack's thin, branching shape (one more reason
+dropping Crack simplifies things).
 
 If Drive's web upload is slow for ~2,000 files, zip `images/` before
 uploading and unzip it in Colab instead (cell 3 below shows both paths).
@@ -205,8 +221,9 @@ same raw input.
 
 - `src/data/downloader.py` and `src/data/merger.py` are removed — no
   more downloading/merging three separate Roboflow projects.
-- `src/data/kaggle_prepare.py` is new — it only removes the Crack class
-  and remaps `Pothole -> 0`, `Manhole -> 1`.
+- `src/data/kaggle_prepare.py` is new — it attaches segmentation polygons
+  from `labels/*.txt` (the raw COCO JSON has none), removes the Crack
+  class, and remaps `Pothole -> 0`, `Manhole -> 1`.
 - `config.yaml` -> `classes` is now `{0: Pothole, 1: Manhole}` (was the
   10-class D-code taxonomy). `paths.data_merged` is renamed
   `paths.data_filtered` to match the new step's meaning.

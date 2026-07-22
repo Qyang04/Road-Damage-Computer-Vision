@@ -13,13 +13,19 @@ it locally, and upload it into your Google Drive at:
 ```
 My Drive/RoadDamageCV/data/raw/kaggle_road_damage/
 ├── images/                  <- all 2,009 .jpg files
-└── annotations_coco.json    <- COCO annotations (pixel bbox + polygon)
+├── labels/                  <- one .txt quad-polygon file per image
+└── annotations_coco.json    <- COCO annotations (pixel bbox only, no masks)
 ```
 
-You only need `images/` and `annotations_coco.json` — the dataset's own
-`/labels`, `/labels-YOLO`, and conversion scripts are not used; this
-repo's `src/data/coco_to_yolo.py` regenerates YOLO labels later from the
-filtered COCO JSON, after the Crack class has been removed.
+You need `images/`, `labels/`, **and** `annotations_coco.json`.
+`annotations_coco.json` ships bbox only — confirmed by inspecting a live
+annotation (`{'id', 'image_id', 'category_id', 'bbox', 'area',
+'iscrowd'}`, no `segmentation` key). Since this project needs instance
+segmentation, `src/data/kaggle_prepare.py` pulls each object's 4-point
+polygon from `labels/{image_stem}.txt` and attaches it as that
+annotation's `segmentation`. `/labels-YOLO/` and the dataset's own
+conversion scripts are not needed; this repo's `src/data/coco_to_yolo.py`
+regenerates YOLO labels later from the filtered+segmented COCO JSON.
 
 ## 2. One-time environment setup (in a Colab cell)
 
@@ -50,9 +56,10 @@ panel instead of re-pasting it each session.
 ```
 
 This runs, in order:
-1. `python -m src.data.kaggle_prepare` — drops every Crack annotation,
-   remaps the surviving classes to `0: Pothole`, `1: Manhole`, copies
-   images across to `data/filtered/`.
+1. `python -m src.data.kaggle_prepare` — attaches segmentation polygons
+   from `labels/*.txt`, drops every Crack annotation, remaps the
+   surviving classes to `0: Pothole`, `1: Manhole`, copies images across
+   to `data/filtered/`.
 2. `python -m src.data.splitter` — stratified 70/15/15 split by each
    image's dominant class, seed 42, into `data/splits/`.
 3. `python scripts/check_dataset_status.py` — reports raw / filtered /
