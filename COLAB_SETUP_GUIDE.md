@@ -63,13 +63,54 @@ step 1.
 
 ### Cell 2 — clone the repo and install dependencies
 
+Plain `git clone https://github.com/...` fails in Colab
+(`fatal: could not read Username for 'https://github.com'`) because
+GitHub dropped password auth over HTTPS and Colab has no browser
+session to fall back on — so you need a **Personal Access Token (PAT)**.
+
+**One-time, on github.com:** Settings -> Developer settings -> Personal
+access tokens -> Fine-grained tokens -> generate one scoped to just
+`Qyang04/Road-Damage-Computer-Vision` with **Contents: Read** (add
+**Read and write** if you'll also push from Colab). Copy the token —
+GitHub only shows it once.
+
+Then, either paste it fresh each session via a hidden prompt:
+
 ```python
+import getpass
+token = getpass.getpass("GitHub PAT: ")
+
 %cd /content
-!git clone https://github.com/Qyang04/Road-Damage-Computer-Vision.git
+!git clone https://{token}@github.com/Qyang04/Road-Damage-Computer-Vision.git
+del token  # don't leave it sitting in a notebook variable
+
 %cd /content/Road-Damage-Computer-Vision
 !git checkout Track-A
 !pip install -q -r requirements-dev.txt
 ```
+
+...or store it once under Colab's **Secrets** panel (key icon in the
+left sidebar) as e.g. `GITHUB_PAT`, then skip the prompt on every future
+run:
+
+```python
+from google.colab import userdata
+token = userdata.get("GITHUB_PAT")
+
+%cd /content
+!git clone https://{token}@github.com/Qyang04/Road-Damage-Computer-Vision.git
+del token
+
+%cd /content/Road-Damage-Computer-Vision
+!git checkout Track-A
+!pip install -q -r requirements-dev.txt
+```
+
+Either way, the token only ever lives in Colab's runtime memory and the
+git remote URL — it is never written to a file that gets committed, and
+`del token` clears the Python variable once the clone is done. If a cell
+does print the token by mistake (e.g. an error dump), revoke it on
+GitHub and generate a new one — don't reuse it.
 
 Colab already ships torch/opencv/numpy etc., so this is mostly a no-op
 plus pytest/ruff — it should take well under a minute.
