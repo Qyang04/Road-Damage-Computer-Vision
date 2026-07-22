@@ -102,7 +102,7 @@ del token  # don't leave it sitting in a notebook variable
 
 %cd /content/Road-Damage-Computer-Vision
 !git checkout Track-A
-!pip install -q -r requirements-dev.txt
+!pip install -q -r requirements-track-a.txt
 ```
 
 ...or store it once under Colab's **Secrets** panel (key icon in the
@@ -119,7 +119,7 @@ del token
 
 %cd /content/Road-Damage-Computer-Vision
 !git checkout Track-A
-!pip install -q -r requirements-dev.txt
+!pip install -q -r requirements-track-a.txt
 ```
 
 Either way, the token only ever lives in Colab's runtime memory and the
@@ -128,8 +128,21 @@ git remote URL — it is never written to a file that gets committed, and
 does print the token by mistake (e.g. an error dump), revoke it on
 GitHub and generate a new one — don't reuse it.
 
-Colab already ships torch/opencv/numpy etc., so this is mostly a no-op
-plus pytest/ruff — it should take well under a minute.
+This installs `requirements-track-a.txt`, **not**
+`requirements-dev.txt` — the full project's dependency file pulls in
+torch, torchvision, ultralytics, and the mmdet/mmengine/openmim stack
+for Tracks B/C, which is 1.5+ GB you don't need just to prepare the
+dataset, and it downgrades Colab's preinstalled numpy/scipy/scikit-learn
+enough to print a wall of `pip's dependency resolver...` conflict
+warnings against unrelated preinstalled tools (jax, gradio, shap, etc.).
+Those warnings are **harmless noise** if you do end up installing the
+full file for another reason — nothing Track A imports is affected —
+but `requirements-track-a.txt` avoids the whole problem and installs in
+well under a minute since Colab already ships opencv/numpy/sklearn.
+
+Only install `requirements-dev.txt` instead if you're also going to run
+`bash scripts/check_code.sh` (the **full**, non `--track-a` suite) or
+work on Track B/C/D code in the same session.
 
 ### Cell 3 — get the raw dataset from Drive into the repo's working copy
 
@@ -172,11 +185,14 @@ per-class counts for `Pothole` and `Manhole` only.
 ### Cell 5 — sanity-check the code (optional but recommended once)
 
 ```python
-!bash scripts/check_code.sh
+!bash scripts/check_code.sh --track-a
 ```
 
-Should print `68 passed` (no data or GPU required — these run against
-fabricated stub data).
+Should print `19 passed` (no data or GPU required — these run against
+fabricated stub data). Use the plain `--track-a` form here, not the
+full suite: the full suite also collects Track B/C/D tests that import
+torch/fastapi, which aren't installed under `requirements-track-a.txt`
+— that's fine, since this session is only preparing the dataset.
 
 ### Cell 6 — traditional-CV baseline (optional, Track A5)
 

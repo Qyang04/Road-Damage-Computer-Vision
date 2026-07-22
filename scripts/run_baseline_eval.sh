@@ -3,7 +3,7 @@
 # and save the mAP numbers for the report (expected to be clearly worse than
 # the deep models — that's the point of the baseline).
 #
-# Requires data/splits to exist (run download_datasets.sh --full first).
+# Requires data/splits to exist (run prepare_dataset.sh --full first).
 #
 # Usage:
 #   bash scripts/run_baseline_eval.sh
@@ -29,7 +29,7 @@ gt_json = test_dir / "annotations.json"
 if not gt_json.exists():
     raise SystemExit(
         f"ERROR: {gt_json} not found - run "
-        "`bash scripts/download_datasets.sh --full` first."
+        "`bash scripts/prepare_dataset.sh --full` first."
     )
 
 print("Evaluating traditional CV baseline on the test split...")

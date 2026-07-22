@@ -39,7 +39,7 @@ token = getpass.getpass("GitHub PAT: ")  # see COLAB_SETUP_GUIDE.md to create on
 del token
 %cd Road-Damage-Computer-Vision
 !git checkout Track-A
-!pip install -q -r requirements-dev.txt
+!pip install -q -r requirements-track-a.txt
 ```
 
 Plain `git clone https://github.com/...` fails in Colab with
@@ -48,6 +48,13 @@ requires a Personal Access Token over HTTPS now, and Colab has no
 browser session for interactive login. See COLAB_SETUP_GUIDE.md Cell 2
 for how to generate one and (optionally) store it in Colab's Secrets
 panel instead of re-pasting it each session.
+
+Use `requirements-track-a.txt`, not `requirements-dev.txt` — the full
+file pulls in torch/torchvision/mmdet (Track B/C's deps, 1.5+ GB) that
+this dataset-prep workflow never imports, and downgrading Colab's
+preinstalled numpy/scipy for them triggers a wall of unrelated
+`pip's dependency resolver...` conflict warnings (jax, gradio, shap,
+etc. — harmless, but pointless to trigger here).
 
 ## 3. Build the dataset (remove Crack -> stratified split -> status report)
 
@@ -71,7 +78,7 @@ dataset — the raw COCO JSON still has Crack annotations in it.
 ## 4. Verify and (optionally) record the traditional-CV baseline
 
 ```bash
-!bash scripts/check_code.sh               # 68-test suite, needs no data
+!bash scripts/check_code.sh --track-a      # Track A subset (19 tests), needs no data
 !python scripts/check_dataset_status.py   # re-run anytime
 !bash scripts/run_baseline_eval.sh        # baseline mAP -> outputs/reports/
 ```
