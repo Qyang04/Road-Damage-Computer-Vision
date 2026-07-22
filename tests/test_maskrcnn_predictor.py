@@ -88,7 +88,7 @@ def test_predict_frame_matches_day0_detection_result_contract(config):
     instances = FakeInstances(
         bboxes=[[100.0, 100.0, 300.0, 200.0]],
         scores=[0.87],
-        labels=[6],
+        labels=[0],
         masks=[mask],
     )
 
@@ -99,8 +99,8 @@ def test_predict_frame_matches_day0_detection_result_contract(config):
     assert isinstance(det, DetectionResult)
     assert det.bbox == (100.0, 100.0, 300.0, 200.0)
     assert all(isinstance(v, float) for v in det.bbox)
-    assert det.class_id == 6
-    assert det.class_name == "D40"
+    assert det.class_id == 0
+    assert det.class_name == config["classes"][0]
     assert det.confidence == pytest.approx(0.87)
     assert det.mask.shape == frame.shape[:2]
     assert det.mask.dtype == np.uint8
@@ -122,7 +122,7 @@ def test_predict_frame_filters_below_locked_score_threshold(config):
 
     detections = _make_predictor(config, instances).predict_frame(frame)
 
-    assert [det.class_name for det in detections] == ["D01"]
+    assert [det.class_name for det in detections] == [config["classes"][1]]
     for det in detections:
         assert det.mask.shape == frame.shape[:2]
 
@@ -140,8 +140,8 @@ def test_inference_cfg_uses_locked_classes_thresholds_and_input_size(config):
     _make_predictor(config, instances, capture=capture)
 
     cfg = capture["cfg"]
-    assert cfg.model.roi_head.bbox_head.num_classes == 10
-    assert cfg.model.roi_head.mask_head.num_classes == 10
+    assert cfg.model.roi_head.bbox_head.num_classes == len(config["classes"])
+    assert cfg.model.roi_head.mask_head.num_classes == len(config["classes"])
     assert cfg.model.test_cfg.rcnn.score_thr == 0.05
     assert cfg.model.test_cfg.rcnn.nms.iou_threshold == 0.5
 
