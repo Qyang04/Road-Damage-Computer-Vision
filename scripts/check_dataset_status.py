@@ -1,8 +1,8 @@
-"""Report Track A dataset pipeline status: download -> merge -> split.
+"""Report Track A dataset pipeline status: raw -> filtered -> split.
 
-Safe to run at any time, including while a download is still in progress -
-re-run it to watch the raw image counts grow. Shows, for each stage, what
-exists on disk and how it compares to the expected numbers.
+Safe to run at any time. Shows, for each stage, what exists on disk and
+how it compares to expectations. Designed to run equally well locally,
+on the HPC, or in a Google Colab cell (see COLAB_SETUP_GUIDE.md).
 
 Usage:
     python scripts/check_dataset_status.py
@@ -20,8 +20,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data.downloader import EXPECTED_IMAGE_COUNTS  # noqa: E402
-
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
@@ -33,49 +31,51 @@ def count_images(directory: Path) -> int:
     )
 
 
-def report_raw(raw_dir: Path) -> None:
+def report_raw(raw_dir: Path, expected: int) -> None:
     print("=" * 60)
-    print("STAGE 1 - Raw Roboflow downloads (data/raw)")
+    print("STAGE 1 - Raw Kaggle dataset (data/raw/kaggle_road_damage)")
     print("=" * 60)
-    if not raw_dir.exists():
-        print("[ ] data/raw does not exist - run: python -m src.data.downloader")
+    ds_dir = raw_dir / "kaggle_road_damage"
+    coco_path = ds_dir / "annotations_coco.json"
+    if not ds_dir.exists() or not coco_path.exists():
+        print(
+            "[ ] not found - download the Kaggle dataset manually and place it at "
+            f"{ds_dir} (see COLAB_SETUP_GUIDE.md)"
+        )
         return
 
-    total = 0
-    for name, expected in EXPECTED_IMAGE_COUNTS.items():
-        ds_dir = raw_dir / f"{name}_road_damage"
-        n = count_images(ds_dir)
-        total += n
-        ann_files = list(ds_dir.rglob("_annotations.coco.json")) if ds_dir.exists() else []
-        if n == 0:
-            status = "[ ] not started"
-        elif n < expected:
-            status = f"[~] downloading... {n / expected:5.1%}"
-        else:
-            status = "[x] complete    "
-        print(
-            f"  {status}  {name:<8} {n:>6}/{expected} images, "
-            f"{len(ann_files)} annotation file(s)"
-        )
-    print(f"  Total: {total} / {sum(EXPECTED_IMAGE_COUNTS.values())} expected")
+    n = count_images(ds_dir / "images")
+    status = "[x] complete    " if n >= expected else f"[~] {n / expected:5.1%}"
+    print(f"  {status}  {n:>6}/{expected} images, annotations_coco.json present")
+
+    with coco_path.open(encoding="utf-8") as f:
+        coco = json.load(f)
+    cat_names = {c["id"]: c["name"] for c in coco["categories"]}
+    dist = Counter(a["category_id"] for a in coco["annotations"])
+    print("      Raw class distribution (includes Crack, before filtering):")
+    for cid, name in sorted(cat_names.items()):
+        print(f"        {name:<10} {dist.get(cid, 0)}")
 
 
-def report_merged(merged_dir: Path) -> None:
+def report_filtered(filtered_dir: Path) -> None:
     print("=" * 60)
-    print("STAGE 2 - Merged + deduplicated (data/merged)")
+    print("STAGE 2 - Crack class removed (data/filtered)")
     print("=" * 60)
-    instances = merged_dir / "annotations" / "instances.json"
+    instances = filtered_dir / "annotations" / "instances.json"
     if not instances.exists():
-        print("[ ] no merged dataset - run: python -m src.data.merger")
+        print("[ ] not filtered yet - run: python -m src.data.kaggle_prepare")
         return
 
     with instances.open(encoding="utf-8") as f:
         coco = json.load(f)
-    n_on_disk = count_images(merged_dir / "images")
+    n_on_disk = count_images(filtered_dir / "images")
     print(f"  [x] {len(coco['images'])} images in COCO JSON, {n_on_disk} on disk")
-    print(f"      {len(coco['annotations'])} annotations, {len(coco['categories'])} categories")
+    print(
+        f"      {len(coco['annotations'])} annotations, "
+        f"classes: {[c['name'] for c in coco['categories']]}"
+    )
     if len(coco["images"]) != n_on_disk:
-        print("  [!] JSON image count and files on disk disagree - re-run the merger")
+        print("  [!] JSON image count and files on disk disagree - re-run kaggle_prepare")
 
 
 def report_splits(splits_dir: Path, class_names: dict) -> None:
@@ -129,9 +129,9 @@ def main() -> None:
     with (ROOT / "config.yaml").open(encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    report_raw(ROOT / cfg["paths"]["data_raw"])
+    report_raw(ROOT / cfg["paths"]["data_raw"], cfg["dataset"]["expected_raw_images"])
     print()
-    report_merged(ROOT / cfg["paths"]["data_merged"])
+    report_filtered(ROOT / cfg["paths"]["data_filtered"])
     print()
     report_splits(ROOT / cfg["paths"]["data_splits"], cfg["classes"])
 
