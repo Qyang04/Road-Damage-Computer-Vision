@@ -83,15 +83,29 @@ dataset — the raw COCO JSON still has Crack annotations in it.
 !bash scripts/run_baseline_eval.sh        # baseline mAP -> outputs/reports/
 ```
 
+## 5. Persist the result to Drive so teammates don't have to redo this
+
+```bash
+# See COLAB_SETUP_GUIDE.md Cell 7 for the exact code — syncs
+# data/filtered and data/splits to RoadDamageCV/data/ on Drive.
+```
+
+Once that's done, a teammate never needs to touch Kaggle or run any of
+steps 1–3 themselves — they mount your (shared) Drive, clone the repo,
+copy `filtered/`+`splits/` down to their own local disk, and train
+directly. See COLAB_SETUP_GUIDE.md section 3 for their exact cell.
+
 ## Notes
 
 - `config.yaml` -> `paths.data_raw/data_filtered/data_splits` point at
   `data/raw`, `data/filtered`, `data/splits` relative to the repo root —
-  in Colab that's `/content/Road-Damage-Computer-Vision/data/...` unless
-  you symlink those paths onto Drive (see COLAB_SETUP_GUIDE.md for why
-  that's usually not what you want).
+  i.e. whatever's on local disk in the current Colab session
+  (`/content/Road-Damage-Computer-Vision/data/...`), never Drive
+  directly. Training reads many small files per epoch; reading that
+  over Drive's network-backed mount repeatedly would be much slower
+  than copying it to local disk once per session (step 5 above / Cell
+  7-8 in COLAB_SETUP_GUIDE.md).
 - Colab sessions are ephemeral: anything written under `/content/` (not
-  under `/content/drive/`) disappears when the runtime disconnects.
-  Push `data/splits/` metadata or copy the finished `data/` tree back to
-  Drive before your session ends if you need it later without re-running
-  step 3.
+  under `/content/drive/`) disappears when the runtime disconnects. Do
+  step 5 before your session ends if you need the result later without
+  re-running step 3.
