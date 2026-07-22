@@ -61,10 +61,43 @@ See `COLAB_SETUP_GUIDE.md` for the updated Drive folder layout and
 Colab cells (RDD download instructions, updated pipeline cell, dedup
 review cell, updated Drive-sync cell).
 
-Status: **code complete and tested (86/86)**, not yet re-run against
-the real RDD Dataset 11 download. Once run, this file's CP1 numbers
-below (Kaggle-only, 2,009 raw / 2,218 annotations / 2-class) need
-updating again with the merged 4-class real counts.
+## ✅ CP1 reached on the merged 4-class dataset (2026-07-22, run in Google Colab)
+
+`bash scripts/prepare_dataset.sh --full` completed cleanly against both
+real sources on Google Drive (Kaggle + RDD Dataset 11 v2):
+
+- **Raw**: Kaggle 2,009 images (pothole 1,261 / crack 2,519 / manhole
+  957); RDD 616 images (pothole 1,288 / alligator-crack 721 / patch 436
+  / road-81nj 0 — an unused placeholder category, correctly skipped).
+- **Merged**: 2,503 unique images (122 cross-source near-duplicates
+  removed, Hamming distance 0-4 — all within the safe range, none at
+  the high end that would suggest false-positive merges), 4,519
+  annotations across the 4-class taxonomy:
+  Pothole 2,475 · Manhole 887 · Alligator Crack 721 · Patch 436.
+- **Splits**: train 1,752 / val 375 / test 376 — exact 70.0% / 15.0% /
+  15.0%, no leakage, no disk/JSON mismatches. Per-class train/val/test:
+  Pothole 1,728/353/394 · Manhole 629/139/119 · Alligator Crack
+  484/117/120 · Patch 307/62/67 (all sum correctly back to the merged
+  per-class totals).
+- **YOLO-seg conversion**: `data/splits/dataset.yaml` + per-split
+  `labels/` written; 12 polygon points (6/4/2 across train/val/test)
+  needed clamping for being a fraction of a pixel outside image bounds
+  (RDD export rounding noise) — handled automatically, not fatal.
+- **CP1 trigger**: `config.yaml -> paths.data_splits` = `data/splits`,
+  `classes` = the 4-class taxonomy. Tracks B and C can point at
+  `data/splits/` (Track B also has `dataset.yaml` + YOLO-seg labels
+  ready; Track C reads `data/splits/*/annotations.json` — COCO, with
+  segmentation — directly).
+
+Still open: eyeball `outputs/dedup_review/` (24 sample pairs) to
+visually confirm the cross-source dedup decisions before treating this
+as final; sync `data/merged` + `data/splits` + `outputs/dedup_review`
+to Drive (Colab Cell 8); re-record the A5 baseline mAP for the 4-class
+taxonomy (`bash scripts/run_baseline_eval.sh`).
+
+The old CP1 numbers below (Kaggle-only, 2,009 raw / 2,218 annotations /
+2-class) describe the **superseded single-source** milestone and are
+kept only as a historical record.
 
 ---
 
@@ -401,16 +434,27 @@ in Tracks B/C.
       RDD Dataset 11 onto the fixed 4-class taxonomy
       (`Pothole, Manhole, Alligator Crack, Patch`), Pothole unified by
       name across sources, cross-source dedup with audit log
-- [ ] **Not yet done**: download the real RDD Dataset 11 (v2, COCO
-      Segmentation) to Drive and run
-      `bash scripts/prepare_dataset.sh --full` against both real
-      sources — record real merged counts, per-class split balance,
-      eyeball `outputs/dedup_review/`, and re-record the A5 baseline
-      mAP for the 4-class taxonomy
-- [ ] **CP1 re-trigger pending** on the above: once done, re-notify
-      Tracks B and C — `num_classes` (now 4) follows `config.yaml ->
-      classes` automatically, no code change needed on their end
+- [x] Ran `bash scripts/prepare_dataset.sh --full` against both real
+      sources (Kaggle + RDD Dataset 11 v2) in Colab — 2,503 merged
+      images / 4,519 annotations across 4 classes -> 1,752/375/376
+      exact 70/15/15 split, no leakage, no mismatches
 - [x] `src/data/coco_to_yolo.py::prepare_yolo_real_dataset()` written
       and tested — closes a real gap where the stub dataset had a
       COCO->YOLO-seg (polygon) conversion but the real split didn't;
-      wired into `prepare_dataset.sh` as step A3b
+      wired into `prepare_dataset.sh` as step A3b. Also fixed
+      out-of-bounds polygon points (export rounding noise, e.g.
+      x=642.0 on a 640-wide image) to clamp instead of crash.
+- [x] **CP1 reached (merged 4-class dataset)**: `config.yaml ->
+      paths.data_splits` = `data/splits`, `classes` = the 4-class
+      taxonomy — Tracks B and C's `num_classes` follows automatically
+- [ ] **Not yet done**: eyeball `outputs/dedup_review/` (24 sample
+      pairs) to visually confirm the cross-source dedup decisions
+- [ ] **Not yet done**: sync `data/merged` + `data/splits` +
+      `outputs/dedup_review` to Drive (Cell 8) — not yet confirmed done
+      for this merged run
+- [ ] **Not yet done**: re-record the A5 baseline mAP for the 4-class
+      taxonomy (`bash scripts/run_baseline_eval.sh`) — the recorded
+      0.000/0.000 above is from the old 2-class run
+- [ ] **CP1 re-notify pending**: once the above are done, notify Lui
+      (Track B) and Irene (Track C) that `data/splits/` now reflects
+      the merged 4-class dataset
