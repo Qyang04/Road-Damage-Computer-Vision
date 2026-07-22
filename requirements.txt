@@ -8,6 +8,8 @@ ultralytics==8.3.0
 openmim==0.3.9
 mmengine==0.10.4
 mmdet==3.3.0
+# mmdet also needs mmcv==2.1.0, which ships CUDA-specific wheels that plain pip
+# can't resolve — install it AFTER this file via:  mim install "mmcv==2.1.0"
 
 # CV and data
 opencv-python==4.10.0.84
