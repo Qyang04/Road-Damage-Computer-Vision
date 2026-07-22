@@ -10,6 +10,7 @@ import yaml
 from src.data.coco_to_yolo import (
     coco_to_yolo_seg,
     generate_dataset_yaml,
+    prepare_yolo_real_dataset,
     prepare_yolo_stub_dataset,
 )
 
@@ -166,3 +167,58 @@ def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
             assert label_path.read_text(encoding="utf-8").strip()
 
     assert sorted(copied_images) == [f"stub_{index:03d}.jpg" for index in range(20)]
+
+
+def _write_split_coco(split_dir: Path, n_images: int = 2) -> None:
+    (split_dir / "images").mkdir(parents=True, exist_ok=True)
+    images = [
+        {"id": i, "file_name": f"img_{i:03d}.jpg", "width": 100, "height": 100}
+        for i in range(n_images)
+    ]
+    annotations = [
+        {
+            "id": i,
+            "image_id": i,
+            "category_id": 0,
+            "segmentation": [[10.0, 10.0, 30.0, 10.0, 30.0, 30.0, 10.0, 30.0]],
+        }
+        for i in range(n_images)
+    ]
+    coco = {"images": images, "annotations": annotations}
+    with (split_dir / "annotations.json").open("w", encoding="utf-8") as f:
+        json.dump(coco, f)
+
+
+def test_prepare_yolo_real_dataset_writes_labels_next_to_existing_splits(
+    tmp_path: Path,
+) -> None:
+    splits_dir = tmp_path / "splits"
+    for split in ("train", "val", "test"):
+        _write_split_coco(splits_dir / split)
+
+    dataset_yaml_path = prepare_yolo_real_dataset(splits_dir, ["Pothole", "Manhole"])
+
+    assert dataset_yaml_path == splits_dir / "dataset.yaml"
+    dataset_yaml = yaml.safe_load(dataset_yaml_path.read_text(encoding="utf-8"))
+    assert dataset_yaml["train"] == "train/images"
+    assert dataset_yaml["nc"] == 2
+
+    # Real split images/ are untouched (not copied/moved) — only a
+    # sibling labels/ folder is added, matching Ultralytics' convention.
+    for split in ("train", "val", "test"):
+        label_dir = splits_dir / split / "labels"
+        assert label_dir.is_dir()
+        label_files = sorted(label_dir.glob("*.txt"))
+        assert [p.name for p in label_files] == ["img_000.txt", "img_001.txt"]
+        for label_path in label_files:
+            line = label_path.read_text(encoding="utf-8").strip()
+            assert line.startswith("0 ")  # category_id 0 = Pothole
+
+
+def test_prepare_yolo_real_dataset_raises_if_split_missing(tmp_path: Path) -> None:
+    splits_dir = tmp_path / "splits"
+    _write_split_coco(splits_dir / "train")
+    # val/ and test/ deliberately not created.
+
+    with pytest.raises(FileNotFoundError, match="splitter"):
+        prepare_yolo_real_dataset(splits_dir, ["Pothole", "Manhole"])
