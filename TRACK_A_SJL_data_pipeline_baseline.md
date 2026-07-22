@@ -57,13 +57,33 @@ What changed:
   it now scores only `"pothole"` detections against ground truth (there's
   no ground-truth Crack class left for `"crack"` detections to match).
 
-Status: **code complete and tested (68/68)**, but **not yet re-run on the
-real Kaggle data** — the CP1 numbers below (20,859 raw images, D-code
-classes, etc.) describe the **old, abandoned** dataset and are kept only
-as a historical record of what the pipeline once produced. Once the
-Kaggle dataset is processed in Colab, this file should be updated again
-with the new real numbers (raw count, Crack-removed count, split sizes,
-per-class distribution, new baseline mAP).
+## ✅ CP1 reached on the Kaggle dataset (2026-07-22, run in Google Colab)
+
+`bash scripts/prepare_dataset.sh --full` completed cleanly against the
+real Kaggle dataset on Google Drive:
+
+- **Raw**: 2,009 images, 4,737 annotations (pothole 1,261 · crack 2,519 ·
+  manhole 957), all with segmentation polygons attached from `labels/`.
+- **Crack-removed**: 2,009 images kept (none deleted — 691 that were
+  Crack-only became zero-annotation background images), 2,218
+  annotations across `{pothole, manhole}` (1,261 + 957 = 2,218 exactly).
+- **Splits**: train 1,406 / val 301 / test 302 — **exact** 70.0% / 15.0%
+  / 15.0%, no leakage, no disk/JSON mismatches.
+  - Pothole: 878 train / 190 val / 193 test
+  - Manhole: 670 train / 151 val / 136 test
+- **CP1 trigger**: `config.yaml -> paths.data_splits` = `data/splits`
+  (already correct); `classes` = `{0: Pothole, 1: Manhole}`. Tracks B
+  and C can point at `data/splits/` (or a teammate's local copy synced
+  down from `RoadDamageCV/data/{filtered,splits}` on Drive — see
+  `COLAB_SETUP_GUIDE.md` section 3).
+
+Still open: **A5 baseline mAP** hasn't been recorded yet for this
+dataset (`bash scripts/run_baseline_eval.sh`) — update this section
+again once that's run.
+
+The old 3-Roboflow-dataset numbers below (20,859 raw images, D-code
+classes, etc.) describe the **abandoned** dataset and are kept only as
+a historical record of what that pipeline once produced.
 
 ---
 
@@ -291,15 +311,22 @@ in Tracks B/C.
 
 ## Track A summary checklist (post-pivot)
 
-- [x] Code implemented and tested (68/68 project tests green)
-- [x] Kaggle dataset identified, Crack-removal + remap logic written and tested
+- [x] Code implemented and tested (72/72 project tests green)
+- [x] Kaggle dataset identified, Crack-removal + remap + segmentation-attach logic written and tested
 - [x] Colab/Drive workflow documented (`COLAB_SETUP_GUIDE.md`, `dataset_preparation.md`)
-- [ ] **Not yet done**: actually run `bash scripts/prepare_dataset.sh --full`
-      against the real Kaggle data in Colab, record real counts/class
-      balance, and re-record the A5 baseline mAP for the new 2-class
-      taxonomy
-- [ ] **CP1 re-trigger pending**: once the above is done, notify Tracks B
-      and C that `data/splits/` now reflects the new 2-class dataset —
-      their existing pointers (`config.yaml -> paths.data_splits`) don't
-      need to change, but their class-count assumptions (`num_classes`)
-      will automatically follow `config.yaml -> classes` (now 2, not 10)
+- [x] Ran `bash scripts/prepare_dataset.sh --full` against the real Kaggle
+      data in Colab — 2,009 raw -> 2,218 annotations (Pothole/Manhole) ->
+      1,406/301/302 exact 70/15/15 split, no leakage, no mismatches
+- [ ] **Not yet done**: record the A5 baseline mAP
+      (`bash scripts/run_baseline_eval.sh`) for the new 2-class taxonomy
+- [ ] **Not yet done**: sync `data/filtered` + `data/splits` back to
+      Drive (`COLAB_SETUP_GUIDE.md` Cell 7) so teammates can pull the
+      processed dataset without re-running the pipeline
+- [x] **CP1 reached**: `config.yaml -> paths.data_splits` = `data/splits`,
+      `classes` = `{0: Pothole, 1: Manhole}` — Tracks B and C's
+      `num_classes` follows `config.yaml -> classes` automatically, no
+      code change needed on their end
+- [ ] Second dataset (RDD Dataset 11 — pothole/alligator-crack/patch,
+      Roboflow COCO Segmentation export) still to be downloaded and
+      merged in — taxonomy-unification design not yet started (see
+      conversation for the Pothole-across-sources / patch-class questions)
