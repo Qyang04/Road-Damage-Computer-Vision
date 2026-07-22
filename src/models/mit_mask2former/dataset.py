@@ -29,14 +29,14 @@ class InstanceDatasetSpec:
         if not normalized_name:
             raise ValueError("dataset name must not be empty")
         normalized_classes = tuple(self.classes)
-        if not normalized_classes or len(set(normalized_classes)) != len(
-            normalized_classes
+        if not normalized_classes or any(
+            not isinstance(name, str) or not name.strip()
+            for name in normalized_classes
         ):
-            raise ValueError("dataset classes must be non-empty and unique")
-        if normalized_classes != ROAD_DAMAGE_CLASSES:
-            raise ValueError(
-                "dataset classes must exactly match the locked road-damage contract"
-            )
+            raise ValueError("dataset classes must contain non-empty strings")
+        normalized_classes = tuple(name.strip() for name in normalized_classes)
+        if len(set(normalized_classes)) != len(normalized_classes):
+            raise ValueError("dataset classes must be unique")
         object.__setattr__(self, "name", normalized_name)
         object.__setattr__(self, "data_root", Path(self.data_root))
         object.__setattr__(

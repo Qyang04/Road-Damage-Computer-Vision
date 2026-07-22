@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from .dataset import InstanceDatasetSpec
+from .contracts import class_names_from_config
 from .trainer import execute_overfit_run
 
 
@@ -32,11 +33,13 @@ def main(
         if args.device != 0:
             raise ValueError("the initial single-L4 training device must be 0")
         config = _load_project_config(args.config)
+        class_names = class_names_from_config(config)
         spec = InstanceDatasetSpec(
             name="current-cp1-overfit",
             data_root=args.data_root,
             ann_file=args.ann_file,
             image_prefix=args.image_prefix,
+            classes=class_names,
         )
         work_dir = args.work_dir or Path(
             "runs/mit_mask2former/smoke"

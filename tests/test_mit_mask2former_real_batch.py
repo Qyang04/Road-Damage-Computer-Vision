@@ -11,6 +11,7 @@ from typing import cast
 import numpy as np
 import pytest  # type: ignore[reportMissingImports]
 import torch
+import yaml
 
 from scripts.check_mit_mask2former_real_batch import main
 from src.models.mit_mask2former.contracts import ROAD_DAMAGE_CLASSES
@@ -361,6 +362,15 @@ def test_real_batch_cli_writes_report_and_returns_success(
     capsys,
 ) -> None:
     output = tmp_path / "report.json"
+    candidate_classes = ("Pothole", "Manhole", "Alligator Crack", "Patch")
+    candidate_config = tmp_path / "candidate.yaml"
+    candidate_config.write_text(
+        yaml.safe_dump(
+            {"classes": dict(enumerate(candidate_classes))},
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
     observed: dict[str, object] = {}
     report = {
         "status": "pass",
@@ -375,6 +385,8 @@ def test_real_batch_cli_writes_report_and_returns_success(
 
     exit_code = main(
         [
+            "--config",
+            str(candidate_config),
             "--data-root",
             str(tmp_path),
             "--device",
@@ -390,6 +402,7 @@ def test_real_batch_cli_writes_report_and_returns_success(
     assert exit_code == 0
     assert observed["device"] == "cuda:0"
     assert observed["image_size"] == 640
+    assert cast(InstanceDatasetSpec, observed["spec"]).classes == candidate_classes
     assert json.loads(output.read_text(encoding="utf-8")) == report
     assert "[OK] Real CP1 MiT-Mask2Former batch gate passed" in capsys.readouterr().out
 

@@ -8,12 +8,17 @@ import json
 from pathlib import Path
 import sys
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.models.mit_mask2former.dataset import (  # noqa: E402
     InstanceDatasetSpec,
+)
+from src.models.mit_mask2former.contracts import (  # noqa: E402
+    class_names_from_config,
 )
 from src.models.mit_mask2former.real_batch_fixture import (  # noqa: E402
     run_real_batch_fixture,
@@ -29,11 +34,13 @@ def main(
 
     args = _parse_args(argv)
     try:
+        project_config = _load_project_config(args.config)
         spec = InstanceDatasetSpec(
             name=args.dataset_name,
             data_root=args.data_root,
             ann_file=args.ann_file,
             image_prefix=args.image_prefix,
+            classes=class_names_from_config(project_config),
         )
         report = runner(
             spec,
@@ -78,6 +85,7 @@ def _print_human_report(report: dict[str, object], output: Path) -> None:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=Path("config.yaml"))
     parser.add_argument("--dataset-name", default="current-cp1-train")
     parser.add_argument("--data-root", type=Path, default=Path("data/splits"))
     parser.add_argument("--ann-file", default="train/annotations.json")
@@ -91,6 +99,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--json", action="store_true")
     return parser.parse_args(argv)
+
+
+def _load_project_config(path: Path) -> dict[str, object]:
+    if not path.is_file():
+        raise FileNotFoundError(f"project config not found: {path.resolve()}")
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("project config root must be a mapping")
+    return payload
 
 
 if __name__ == "__main__":

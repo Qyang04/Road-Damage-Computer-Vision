@@ -8,13 +8,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest  # type: ignore[reportMissingImports]
+import yaml
 
 from scripts.prepare_mit_mask2former_overfit import main
 from src.models.mit_mask2former.contracts import ROAD_DAMAGE_CLASSES
 from src.models.mit_mask2former.overfit_subset import create_overfit_subset
 
 
-def _source_coco(*, reverse: bool = False, image_count: int = 24) -> dict[str, Any]:
+def _source_coco(
+    *,
+    reverse: bool = False,
+    image_count: int = 24,
+    classes: tuple[str, ...] = ROAD_DAMAGE_CLASSES,
+) -> dict[str, Any]:
     images = [
         {
             "id": image_id,
@@ -26,7 +32,7 @@ def _source_coco(*, reverse: bool = False, image_count: int = 24) -> dict[str, A
     ]
     annotations: list[dict[str, Any]] = []
     for image_id in range(1, max(1, image_count - 1)):
-        category_id = 100 + ((image_id - 1) % len(ROAD_DAMAGE_CLASSES))
+        category_id = 100 + ((image_id - 1) % len(classes))
         polygon = (
             [10, 10, 50, 10, 50, 50, 10, 50]
             if image_id != 2
@@ -45,7 +51,7 @@ def _source_coco(*, reverse: bool = False, image_count: int = 24) -> dict[str, A
         )
     categories = [
         {"id": 100 + index, "name": name}
-        for index, name in enumerate(ROAD_DAMAGE_CLASSES)
+        for index, name in enumerate(classes)
     ]
     if reverse:
         images.reverse()
@@ -60,10 +66,22 @@ def _source_coco(*, reverse: bool = False, image_count: int = 24) -> dict[str, A
     }
 
 
-def _write_source(path: Path, *, reverse: bool = False, image_count: int = 24) -> None:
+def _write_source(
+    path: Path,
+    *,
+    reverse: bool = False,
+    image_count: int = 24,
+    classes: tuple[str, ...] = ROAD_DAMAGE_CLASSES,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(_source_coco(reverse=reverse, image_count=image_count)),
+        json.dumps(
+            _source_coco(
+                reverse=reverse,
+                image_count=image_count,
+                classes=classes,
+            )
+        ),
         encoding="utf-8",
     )
 
@@ -182,14 +200,25 @@ def test_overfit_subset_cli_writes_outputs(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    candidate_classes = ("Pothole", "Manhole", "Alligator Crack", "Patch")
     source = tmp_path / "annotations.json"
     subset = tmp_path / "subset.json"
     manifest = tmp_path / "manifest.json"
-    _write_source(source)
+    _write_source(source, classes=candidate_classes)
+    candidate_config = tmp_path / "candidate.yaml"
+    candidate_config.write_text(
+        yaml.safe_dump(
+            {"classes": dict(enumerate(candidate_classes))},
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
 
     assert (
         main(
             [
+                "--config",
+                str(candidate_config),
                 "--source-annotations",
                 str(source),
                 "--output-annotations",
@@ -202,6 +231,8 @@ def test_overfit_subset_cli_writes_outputs(
     )
     assert subset.is_file()
     assert manifest.is_file()
+    report = json.loads(manifest.read_text(encoding="utf-8"))
+    assert set(report["category_instances"]) == set(candidate_classes)
     assert "[OK] MiT-Mask2Former overfit subset prepared" in capsys.readouterr().out
 
 

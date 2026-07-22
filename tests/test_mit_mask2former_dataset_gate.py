@@ -14,7 +14,10 @@ import torch
 import yaml
 
 from scripts.check_mit_mask2former_dataset import main
-from src.models.mit_mask2former.contracts import ROAD_DAMAGE_CLASSES
+from src.models.mit_mask2former.contracts import (
+    ROAD_DAMAGE_CLASSES,
+    class_names_from_config,
+)
 from src.models.mit_mask2former.dataset_gate import (
     DatasetPreviewRuntime,
     InstanceDatasetSpec,
@@ -62,7 +65,7 @@ def _write_coco_fixture(root: Path) -> InstanceDatasetSpec:
     )
 
 
-def test_current_contract_has_exactly_the_locked_ten_class_names() -> None:
+def test_current_cp1_contract_has_the_expected_ten_class_names() -> None:
     assert ROAD_DAMAGE_CLASSES == (
         "D00",
         "D01",
@@ -77,11 +80,12 @@ def test_current_contract_has_exactly_the_locked_ten_class_names() -> None:
     )
 
 
-def test_locked_class_contract_matches_project_config() -> None:
+def test_active_class_contract_matches_project_config() -> None:
     config_path = Path(__file__).resolve().parents[1] / "config.yaml"
     project_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    configured_classes = tuple(project_config["classes"].values())
 
-    assert tuple(project_config["classes"].values()) == ROAD_DAMAGE_CLASSES
+    assert class_names_from_config(project_config) == configured_classes
 
 
 def test_dataset_spec_is_swappable_without_requiring_zero_based_coco_ids(
@@ -157,15 +161,16 @@ def test_dataset_spec_rejects_paths_outside_data_root(tmp_path: Path) -> None:
         )
 
 
-def test_dataset_spec_rejects_class_semantic_drift(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="locked road-damage contract"):
-        InstanceDatasetSpec(
-            name="wrong-classes",
-            data_root=tmp_path,
-            ann_file="annotations.json",
-            image_prefix="images",
-            classes=("pothole",),
-        )
+def test_dataset_spec_accepts_dataset_driven_class_names(tmp_path: Path) -> None:
+    spec = InstanceDatasetSpec(
+        name="candidate",
+        data_root=tmp_path,
+        ann_file="annotations.json",
+        image_prefix="images",
+        classes=("pothole",),
+    )
+
+    assert spec.classes == ("pothole",)
 
 
 def test_dataset_configs_are_deterministic_and_keep_masks_aligned(
@@ -426,6 +431,15 @@ def test_dataset_gate_cli_passes_swappable_paths_to_runner(
     capsys,
 ) -> None:
     observed: dict[str, object] = {}
+    candidate_classes = ("Pothole", "Manhole", "Alligator Crack", "Patch")
+    candidate_config = tmp_path / "candidate.yaml"
+    candidate_config.write_text(
+        yaml.safe_dump(
+            {"classes": dict(enumerate(candidate_classes))},
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
 
     def runner(spec: InstanceDatasetSpec, **kwargs: object) -> dict[str, object]:
         observed.update(spec=spec, **kwargs)
@@ -433,6 +447,8 @@ def test_dataset_gate_cli_passes_swappable_paths_to_runner(
 
     exit_code = main(
         [
+            "--config",
+            str(candidate_config),
             "--data-root",
             str(tmp_path),
             "--ann-file",
@@ -454,6 +470,7 @@ def test_dataset_gate_cli_passes_swappable_paths_to_runner(
         data_root=tmp_path,
         ann_file="custom/instances.json",
         image_prefix="custom/images",
+        classes=candidate_classes,
     )
     assert observed["output_dir"] == tmp_path / "out"
     assert observed["image_size"] == 512
