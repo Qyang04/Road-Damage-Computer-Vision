@@ -1,8 +1,8 @@
-"""Report Track A dataset pipeline status: download -> merge -> split.
+"""Report Track A dataset pipeline status: raw sources -> merged -> split.
 
-Safe to run at any time, including while a download is still in progress -
-re-run it to watch the raw image counts grow. Shows, for each stage, what
-exists on disk and how it compares to the expected numbers.
+Safe to run at any time. Shows, for each stage, what exists on disk and
+how it compares to expectations. Designed to run equally well locally,
+on the HPC, or in a Google Colab cell (see COLAB_SETUP_GUIDE.md).
 
 Usage:
     python scripts/check_dataset_status.py
@@ -20,7 +20,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data.downloader import EXPECTED_IMAGE_COUNTS  # noqa: E402
+from src.data.merge_sources import discover_roboflow_annotation_files  # noqa: E402
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 
@@ -33,49 +33,119 @@ def count_images(directory: Path) -> int:
     )
 
 
-def report_raw(raw_dir: Path) -> None:
+def report_raw_kaggle(raw_dir: Path, expected: int) -> None:
     print("=" * 60)
-    print("STAGE 1 - Raw Roboflow downloads (data/raw)")
+    print("STAGE 1a - Raw Kaggle dataset (data/raw/kaggle_road_damage)")
     print("=" * 60)
-    if not raw_dir.exists():
-        print("[ ] data/raw does not exist - run: python -m src.data.downloader")
+    ds_dir = raw_dir / "kaggle_road_damage"
+    coco_path = ds_dir / "annotations_coco.json"
+    if not ds_dir.exists() or not coco_path.exists():
+        print(
+            "[ ] not found - download the Kaggle dataset manually and place it at "
+            f"{ds_dir} (see COLAB_SETUP_GUIDE.md)"
+        )
         return
 
-    total = 0
-    for name, expected in EXPECTED_IMAGE_COUNTS.items():
-        ds_dir = raw_dir / f"{name}_road_damage"
-        n = count_images(ds_dir)
-        total += n
-        ann_files = list(ds_dir.rglob("_annotations.coco.json")) if ds_dir.exists() else []
-        if n == 0:
-            status = "[ ] not started"
-        elif n < expected:
-            status = f"[~] downloading... {n / expected:5.1%}"
-        else:
-            status = "[x] complete    "
+    n = count_images(ds_dir / "images")
+    status = "[x] complete    " if n >= expected else f"[~] {n / expected:5.1%}"
+    print(f"  {status}  {n:>6}/{expected} images, annotations_coco.json present")
+
+    labels_dir = ds_dir / "labels"
+    n_label_files = len(list(labels_dir.glob("*.txt"))) if labels_dir.exists() else 0
+    if n_label_files == 0:
         print(
-            f"  {status}  {name:<8} {n:>6}/{expected} images, "
-            f"{len(ann_files)} annotation file(s)"
+            "  [!] labels/ is missing or empty — annotations_coco.json has no "
+            "segmentation field (bbox only), so instance segmentation needs "
+            "labels/*.txt polygons. Upload labels/ before running kaggle_prepare."
         )
-    print(f"  Total: {total} / {sum(EXPECTED_IMAGE_COUNTS.values())} expected")
+    else:
+        print(f"  [x] labels/  {n_label_files} polygon files present")
+
+    with coco_path.open(encoding="utf-8") as f:
+        coco = json.load(f)
+    cat_names = {c["id"]: c["name"] for c in coco["categories"]}
+    dist = Counter(a["category_id"] for a in coco["annotations"])
+    print("      Raw class distribution (includes Crack, before filtering):")
+    for cid, name in sorted(cat_names.items()):
+        print(f"        {name:<10} {dist.get(cid, 0)}")
+
+
+def report_raw_rdd(raw_dir: Path, expected: int) -> None:
+    print("=" * 60)
+    print("STAGE 1b - Raw RDD Dataset 11 (data/raw/rdd_road_damage)")
+    print("=" * 60)
+    ds_dir = raw_dir / "rdd_road_damage"
+    ann_files = discover_roboflow_annotation_files(ds_dir) if ds_dir.exists() else []
+    if not ann_files:
+        print(
+            "[ ] not found - download RDD Dataset 11 (version v2, COCO "
+            f"Segmentation export) and place it at {ds_dir} (see COLAB_SETUP_GUIDE.md)"
+        )
+        return
+
+    n = count_images(ds_dir)
+    status = "[x] complete    " if n >= expected else f"[~] {n / expected:5.1%}"
+    print(f"  {status}  {n:>6}/{expected} images, {len(ann_files)} annotation file(s)")
+
+    dist: Counter = Counter()
+    cat_names: dict[int, str] = {}
+    for ann_path in ann_files:
+        with ann_path.open(encoding="utf-8") as f:
+            coco = json.load(f)
+        cat_names.update({c["id"]: c["name"] for c in coco["categories"]})
+        dist.update(a["category_id"] for a in coco["annotations"])
+    print("      Raw class distribution (all classes kept from this source):")
+    for cid, name in sorted(cat_names.items()):
+        print(f"        {name:<16} {dist.get(cid, 0)}")
+
+
+def report_kaggle_prepared(prepared_dir: Path) -> None:
+    print("=" * 60)
+    print("STAGE 2a - Kaggle Crack removed (data/prepared/kaggle)")
+    print("=" * 60)
+    instances = prepared_dir / "annotations" / "instances.json"
+    if not instances.exists():
+        print("[ ] not prepared yet - run: python -m src.data.kaggle_prepare")
+        return
+
+    with instances.open(encoding="utf-8") as f:
+        coco = json.load(f)
+    n_on_disk = count_images(prepared_dir / "images")
+    print(f"  [x] {len(coco['images'])} images in COCO JSON, {n_on_disk} on disk")
+    print(
+        f"      {len(coco['annotations'])} annotations, "
+        f"classes: {[c['name'] for c in coco['categories']]}"
+    )
+    if len(coco["images"]) != n_on_disk:
+        print("  [!] JSON image count and files on disk disagree - re-run kaggle_prepare")
 
 
 def report_merged(merged_dir: Path) -> None:
     print("=" * 60)
-    print("STAGE 2 - Merged + deduplicated (data/merged)")
+    print("STAGE 2b - Merged multi-source dataset (data/merged)")
     print("=" * 60)
     instances = merged_dir / "annotations" / "instances.json"
     if not instances.exists():
-        print("[ ] no merged dataset - run: python -m src.data.merger")
+        print("[ ] no merged dataset - run: python -m src.data.merge_sources")
         return
 
     with instances.open(encoding="utf-8") as f:
         coco = json.load(f)
     n_on_disk = count_images(merged_dir / "images")
     print(f"  [x] {len(coco['images'])} images in COCO JSON, {n_on_disk} on disk")
-    print(f"      {len(coco['annotations'])} annotations, {len(coco['categories'])} categories")
+    dist = Counter(a["category_id"] for a in coco["annotations"])
+    cat_names = {c["id"]: c["name"] for c in coco["categories"]}
+    print(f"      {len(coco['annotations'])} annotations across {len(coco['categories'])} classes:")
+    for cid, name in sorted(cat_names.items()):
+        print(f"        {name:<16} {dist.get(cid, 0)}")
     if len(coco["images"]) != n_on_disk:
-        print("  [!] JSON image count and files on disk disagree - re-run the merger")
+        print("  [!] JSON image count and files on disk disagree - re-run merge_sources")
+
+    dedup_log = merged_dir / "dedup_log.csv"
+    if dedup_log.exists():
+        n_rows = sum(1 for _ in dedup_log.open(encoding="utf-8")) - 1
+        print(f"      Dedup log: {n_rows} cross-source duplicates removed -> {dedup_log}")
+        print("      Review samples: python scripts/inspect_duplicates.py")
 
 
 def report_splits(splits_dir: Path, class_names: dict) -> None:
@@ -116,10 +186,10 @@ def report_splits(splits_dir: Path, class_names: dict) -> None:
 
     if per_split_dist:
         print("\n      Per-class annotation counts:")
-        header = f"      {'class':<8}" + "".join(f"{s:>8}" for s in per_split_dist)
+        header = f"      {'class':<16}" + "".join(f"{s:>8}" for s in per_split_dist)
         print(header)
         for cls_id in sorted(class_names):
-            row = f"      {class_names[cls_id]:<8}" + "".join(
+            row = f"      {class_names[cls_id]:<16}" + "".join(
                 f"{per_split_dist[s].get(cls_id, 0):>8}" for s in per_split_dist
             )
             print(row)
@@ -129,7 +199,11 @@ def main() -> None:
     with (ROOT / "config.yaml").open(encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    report_raw(ROOT / cfg["paths"]["data_raw"])
+    report_raw_kaggle(ROOT / cfg["paths"]["data_raw"], cfg["dataset"]["expected_raw_images_kaggle"])
+    print()
+    report_raw_rdd(ROOT / cfg["paths"]["data_raw"], cfg["dataset"]["expected_raw_images_rdd"])
+    print()
+    report_kaggle_prepared(ROOT / cfg["paths"]["data_kaggle_prepared"])
     print()
     report_merged(ROOT / cfg["paths"]["data_merged"])
     print()

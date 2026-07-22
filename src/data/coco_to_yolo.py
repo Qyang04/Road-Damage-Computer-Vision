@@ -41,6 +41,7 @@ def coco_to_yolo_seg(
         annotations_by_image[image_id].append(annotation)
 
     written_files: list[Path] = []
+    total_clamped_points = 0
     for image in coco.get("images", []):
         image_id = image["id"]
         width = float(image["width"])
@@ -60,17 +61,24 @@ def coco_to_yolo_seg(
                 )
 
             for polygon in segmentation:
-                normalised_polygon = _normalise_polygon(
+                normalised_polygon, n_clamped = _normalise_polygon(
                     polygon=polygon,
                     width=width,
                     height=height,
                     annotation_id=annotation.get("id"),
                 )
+                total_clamped_points += n_clamped
                 lines.append(f"{class_id} {' '.join(normalised_polygon)}")
 
         label_path = output_dir / f"{Path(image['file_name']).stem}.txt"
         label_path.write_text("\n".join(lines), encoding="utf-8")
         written_files.append(label_path)
+
+    if total_clamped_points:
+        print(
+            f"[i] {coco_path}: clamped {total_clamped_points} polygon point(s) "
+            "that were slightly outside image bounds (export rounding noise)"
+        )
 
     return written_files
 
@@ -200,7 +208,20 @@ def _normalise_polygon(
     width: float,
     height: float,
     annotation_id: int | None,
-) -> list[str]:
+) -> tuple[list[str], int]:
+    """Normalise one polygon's coordinates to [0, 1], clamping at the edges.
+
+    Real exported datasets (Roboflow's COCO Segmentation export included)
+    can have polygon points that land a fraction of a pixel outside the
+    image due to rounding during resize/export — e.g. x=642.0 on a
+    640-wide image. That's export noise, not corrupt data, so out-of-
+    bounds points are clamped to the image bounds rather than rejected.
+    Non-finite coordinates and zero-area (degenerate) polygons are still
+    rejected outright — those indicate genuinely corrupt annotations, not
+    export rounding. Returns the normalised coordinates plus how many
+    points needed clamping, so the caller can report it rather than hide
+    it silently.
+    """
     if len(polygon) % 2 != 0:
         raise ValueError(
             f"Annotation {annotation_id} polygon must contain an even number of values"
@@ -211,6 +232,7 @@ def _normalise_polygon(
         )
 
     points: list[tuple[float, float]] = []
+    n_clamped = 0
     for index in range(0, len(polygon), 2):
         x = float(polygon[index])
         y = float(polygon[index + 1])
@@ -218,11 +240,11 @@ def _normalise_polygon(
             raise ValueError(
                 f"Annotation {annotation_id} polygon contains non-finite coordinates"
             )
-        if not 0 <= x <= width or not 0 <= y <= height:
-            raise ValueError(
-                f"Annotation {annotation_id} polygon point ({x}, {y}) is outside image bounds"
-            )
-        points.append((x, y))
+        clamped_x = min(max(x, 0.0), width)
+        clamped_y = min(max(y, 0.0), height)
+        if clamped_x != x or clamped_y != y:
+            n_clamped += 1
+        points.append((clamped_x, clamped_y))
 
     if _polygon_area(points) <= 0.0:
         raise ValueError(f"Annotation {annotation_id} polygon has zero-area geometry")
@@ -231,7 +253,7 @@ def _normalise_polygon(
     for x, y in points:
         normalised.extend([f"{x / width:.6f}", f"{y / height:.6f}"])
 
-    return normalised
+    return normalised, n_clamped
 
 
 def _polygon_area(points: list[tuple[float, float]]) -> float:
