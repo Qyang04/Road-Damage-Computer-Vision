@@ -13,8 +13,8 @@
 #   bash scripts/hpc_fetch_dataset.sh <drive_splits_folder_link_or_id>
 #
 # Re-run this any time SJL re-syncs a newer dataset to Drive — it
-# replaces data/splits/ wholesale rather than merging into it, so stale
-# files from an older run never linger alongside newer ones.
+# downloads to staging and replaces data/splits/ only after validation,
+# so a failed transfer cannot destroy the currently active snapshot.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -25,17 +25,19 @@ fi
 
 cd "$(dirname "$0")/.."
 
-echo "=== Installing gdown (Google Drive downloader, no browser needed) ==="
-python -m pip install --user -q gdown
+echo "=== Checking gdown (Google Drive downloader, no browser needed) ==="
+if ! python -c 'import importlib.metadata as m, sys; sys.exit(0 if int(m.version("gdown").split(".", 1)[0]) == 6 else 1)' 2>/dev/null; then
+    echo "Installing a supported gdown release into the active environment..."
+    python -m pip install -q "gdown>=6,<7"
+fi
 
 echo
 echo "=== Downloading data/splits from Google Drive ==="
-rm -rf data/splits
-python -m gdown --folder "$1" -O data/splits --remaining-ok
+python scripts/fetch_hpc_dataset.py "$1"
 
 echo
 echo "=== Verifying ==="
-python scripts/check_dataset_status.py || true
+python scripts/check_dataset_status.py
 
 echo
 echo "[OK] data/splits is ready. config.yaml -> paths.data_splits already"
