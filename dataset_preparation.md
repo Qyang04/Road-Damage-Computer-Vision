@@ -27,11 +27,21 @@ filtered COCO JSON, after the Crack class has been removed.
 from google.colab import drive
 drive.mount("/content/drive")
 
-!git clone https://github.com/Qyang04/Road-Damage-Computer-Vision.git
+import getpass
+token = getpass.getpass("GitHub PAT: ")  # see COLAB_SETUP_GUIDE.md to create one
+!git clone https://{token}@github.com/Qyang04/Road-Damage-Computer-Vision.git
+del token
 %cd Road-Damage-Computer-Vision
 !git checkout Track-A
 !pip install -q -r requirements-dev.txt
 ```
+
+Plain `git clone https://github.com/...` fails in Colab with
+`fatal: could not read Username for 'https://github.com'` — GitHub
+requires a Personal Access Token over HTTPS now, and Colab has no
+browser session for interactive login. See COLAB_SETUP_GUIDE.md Cell 2
+for how to generate one and (optionally) store it in Colab's Secrets
+panel instead of re-pasting it each session.
 
 ## 3. Build the dataset (remove Crack -> stratified split -> status report)
 
