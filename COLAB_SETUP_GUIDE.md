@@ -212,11 +212,16 @@ keep the filtered/split dataset without re-running Cell 4 next time:
 
 ```python
 import shutil
-shutil.copytree(
-    "/content/Road-Damage-Computer-Vision/data",
-    "/content/drive/MyDrive/RoadDamageCV/data_processed",
-    dirs_exist_ok=True,
-)
+
+dest = "/content/drive/MyDrive/RoadDamageCV/data_processed"
+# Wipe the destination first — copytree(dirs_exist_ok=True) only
+# overwrites files with a matching path, it never deletes anything
+# already there. Without this, an old pipeline run's leftovers (e.g.
+# stale mithun_road_damage/road_damage_finder/merged folders from
+# before the Kaggle-only pivot) sit forever alongside new output,
+# silently mixing two different datasets.
+shutil.rmtree(dest, ignore_errors=True)
+shutil.copytree("/content/Road-Damage-Computer-Vision/data", dest)
 ```
 
 (Kept separate from `data/raw/` on Drive so a bad re-run never
