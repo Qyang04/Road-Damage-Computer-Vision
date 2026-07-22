@@ -5,6 +5,23 @@ Kaggle dataset (Rome + Sacrofano road damage, 2,009 images, classes
 Pothole / Crack / Manhole) that you download manually and store on
 Google Drive; Colab does the processing against it.
 
+## 0. One-time Drive cleanup (do this first if you've run this before)
+
+If you set up Drive before this canonical layout was settled, you may
+have leftover folders from earlier, abandoned attempts:
+
+- `RoadDamageCV/data_processed/` — an old backup destination name,
+  possibly containing pre-pivot debris (`mithun_road_damage`,
+  `road_damage_finder`, `merged/`) mixed in with newer output.
+- `RoadDamageCV/merged/`, `RoadDamageCV/raw/`, `RoadDamageCV/stub/`
+  sitting directly under `RoadDamageCV/` (no `data/` wrapper) — an even
+  older leftover, likely from before this Colab workflow existed.
+
+None of these are read by anything. Open each one in the Drive UI,
+confirm it's not `RoadDamageCV/data/` (the one canonical folder this
+guide uses), and delete it. The only folder Drive needs going forward
+is `RoadDamageCV/data/`, laid out in section 1 below.
+
 ## 1. Why Drive, and what goes where
 
 Colab's local disk (`/content/...` outside `/content/drive/`) is wiped
@@ -14,11 +31,20 @@ across sessions, so:
 - **Raw dataset** (the thing you can't regenerate) lives on Drive.
 - **The git repo / code** is cloned fresh into `/content/` each session
   — it's cheap to re-clone, no need to keep it on Drive.
-- **Derived data** (filtered COCO, splits) can go either way. Recommended:
-  regenerate it each session from the raw copy on Drive (a few seconds
-  for 2,009 images) rather than storing it on Drive too — keeps Drive
-  usage small and avoids stale-split bugs if you re-run with a code
-  change.
+- **Derived data** (filtered COCO, splits) is *also* persisted to Drive,
+  at the same canonical location — because your teammates need to just
+  mount your Drive and train, not re-run the whole pipeline themselves.
+  Cell 7 writes it there; Cell 8 shows how a teammate pulls it back down.
+
+Drive mirrors the repo's own `data/` folder exactly, one canonical tree,
+no separate `data_processed` name to keep track of:
+
+```
+RoadDamageCV/data/
+├── raw/kaggle_road_damage/   <- source dataset (you upload this once)
+├── filtered/                 <- output of kaggle_prepare.py (Cell 7 pushes this)
+└── splits/                   <- output of splitter.py, ready to train against (Cell 7 pushes this)
+```
 
 ### Folder to create in Google Drive
 
@@ -205,38 +231,81 @@ that's the intended result, demonstrating that classical CV (Otsu/Canny)
 is inadequate for this task and motivating the learned models in
 Tracks B/C.
 
-### Cell 7 — persist results back to Drive before the session ends
+### Cell 7 — persist the processed dataset back to Drive (you run this)
 
-Colab disconnects idle runtimes and wipes `/content/`. If you want to
-keep the filtered/split dataset without re-running Cell 4 next time:
+This is the step that lets teammates skip the whole pipeline. Run it
+once after Cell 4 succeeds:
 
 ```python
 import shutil
+from pathlib import Path
 
-dest = "/content/drive/MyDrive/RoadDamageCV/data_processed"
-# Wipe the destination first — copytree(dirs_exist_ok=True) only
-# overwrites files with a matching path, it never deletes anything
-# already there. Without this, an old pipeline run's leftovers (e.g.
-# stale mithun_road_damage/road_damage_finder/merged folders from
-# before the Kaggle-only pivot) sit forever alongside new output,
-# silently mixing two different datasets.
-shutil.rmtree(dest, ignore_errors=True)
-shutil.copytree("/content/Road-Damage-Computer-Vision/data", dest)
+drive_data = Path("/content/drive/MyDrive/RoadDamageCV/data")
+local_data = Path("/content/Road-Damage-Computer-Vision/data")
+
+for stage in ("filtered", "splits"):
+    dest = drive_data / stage
+    # Wipe the destination first — copytree(dirs_exist_ok=True) only
+    # overwrites files with a matching path, it never deletes anything
+    # already there. Without this, an old run's leftovers accumulate
+    # forever alongside new output instead of being replaced by it.
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(local_data / stage, dest)
+print("Synced data/filtered and data/splits to Drive.")
 ```
 
-(Kept separate from `data/raw/` on Drive so a bad re-run never
-overwrites your only copy of the original download.)
+Only `filtered/` and `splits/` are pushed — `raw/kaggle_road_damage/`
+already lives on Drive (you uploaded it once in section 1) and doesn't
+change, so there's no need to re-upload ~2,000 images every time.
 
-## 3. Handing off to Tracks B/C in Colab
+## 3. Teammates: mount your Drive, copy the processed data, train
 
-Whoever trains YOLOv11 or Mask R-CNN needs `data/splits/` in the same
-session (or restored from `RoadDamageCV/data_processed/splits` on
-Drive via the same copy pattern as Cell 7, reversed). Since Colab
-sessions aren't shared, the practical handoff is: each teammate mounts
-their own Drive, copies `RoadDamageCV/data/raw/kaggle_road_damage/` in,
-and runs `bash scripts/prepare_dataset.sh --full` themselves — it's
-deterministic (seed 42) so everyone gets byte-identical splits from the
-same raw input.
+This is the actual handoff — a teammate never needs to touch Kaggle,
+run `kaggle_prepare`, or run `splitter` at all. They need read access
+to your Drive folder (share `RoadDamageCV/` with them, or have them
+copy it into their own Drive), then in their own Colab notebook:
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+
+import getpass
+token = getpass.getpass("GitHub PAT: ")
+!git clone https://{token}@github.com/Qyang04/Road-Damage-Computer-Vision.git
+del token
+%cd /content/Road-Damage-Computer-Vision
+!git checkout Track-A
+!pip install -q -r requirements-dev.txt   # full deps — they're training, not just prepping data
+
+import shutil
+from pathlib import Path
+
+drive_data = Path("/content/drive/MyDrive/RoadDamageCV/data")  # your Drive path, or theirs if you shared/copied it
+local_data = Path("/content/Road-Damage-Computer-Vision/data")
+
+for stage in ("filtered", "splits"):
+    dest = local_data / stage
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(drive_data / stage, dest)
+print("Copied filtered/splits from Drive -> local disk. Ready to train.")
+```
+
+That copy-to-local step matters: training reads the dataset once per
+image per epoch, and Drive's mount is a network filesystem (FUSE) —
+reading thousands of small files from it repeatedly for many epochs is
+much slower than reading local disk. Copying once at the start of the
+session (a few seconds for this dataset's size) avoids that entirely.
+
+After that, `config.yaml -> paths.data_splits` (`data/splits`, relative
+to the repo root) already points at the right place — whatever training
+script they run (Track B's YOLOv11, Track C's Mask R-CNN) just works,
+with no dataset setup of their own.
+
+Because the pipeline is deterministic (seed 42), if a teammate ever
+*does* want to regenerate it themselves instead of copying your
+processed copy, they'd get byte-identical `filtered`/`splits` from the
+same raw input — but that's a fallback, not the intended workflow.
 
 ## 4. What changed from the old (Roboflow/HPC) workflow
 
