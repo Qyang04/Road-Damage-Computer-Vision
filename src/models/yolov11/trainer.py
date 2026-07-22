@@ -10,6 +10,7 @@ from typing import Any
 DEFAULT_DATASET_YAML = "data/splits/dataset.yaml"
 DEFAULT_PROJECT = "runs/yolov11"
 DEFAULT_RUN_NAME = "road_damage_seg"
+STUB_RUN_NAME = "road_damage_seg_stub"
 STUB_EPOCHS = 3
 
 
@@ -57,6 +58,7 @@ def train(
     *,
     epochs_override: int | None = None,
     device_override: int | str | None = None,
+    run_name: str = DEFAULT_RUN_NAME,
     yolo_cls: Callable[[str], Any] | None = None,
 ) -> Any:
     """Run YOLOv11 segmentation training and return Ultralytics results."""
@@ -70,6 +72,7 @@ def train(
             dataset_yaml_path,
             epochs_override=epochs_override,
             device_override=device_override,
+            run_name=run_name,
         )
     )
 
@@ -88,6 +91,7 @@ def train_stub(
         dataset_yaml_path=dataset_yaml_path,
         epochs_override=STUB_EPOCHS,
         device_override=device_override,
+        run_name=STUB_RUN_NAME,
         yolo_cls=yolo_cls,
     )
 

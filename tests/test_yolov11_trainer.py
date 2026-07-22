@@ -34,7 +34,7 @@ def test_build_training_args_uses_locked_yolov11_config() -> None:
         "epochs": 50,
         "imgsz": 640,
         "batch": 16,
-        "lr0": 0.01,
+        "lr0": 0.001,
         "lrf": 0.01,
         "optimizer": "AdamW",
         "cos_lr": True,
@@ -94,3 +94,4 @@ def test_train_stub_limits_run_to_short_plumbing_epochs() -> None:
     train_stub(config, "data/stub/dataset.yaml", yolo_cls=FakeYOLO)
 
     assert FakeYOLO.train_calls[0]["epochs"] == 3
+    assert FakeYOLO.train_calls[0]["name"] == "road_damage_seg_stub"
