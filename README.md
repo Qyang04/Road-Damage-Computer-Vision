@@ -65,7 +65,34 @@ build against the same COCO, GPS, `DetectionResult`, and GeoJSON contracts.
 pytest tests -v --tb=short
 ```
 
+Track-specific shortcuts:
+
+```bash
+bash scripts/check_code.sh --track-a
+bash scripts/check_code.sh --track-b
+```
+
+## Track B YOLOv11 Workflow
+
+The detailed plan lives in `TRACK_B_LUI_yolov11.md`. Current Track B tooling is
+implemented, but the real 50-epoch run still depends on the CP1 dataset being
+available on HPC.
+
+After Track A dataset preparation finishes:
+
+```bash
+python scripts/track_b_status.py
+bash scripts/run_training_yolo.sh --mode real --prepare-only
+python scripts/check_yolo_dataset.py --dataset-yaml data/splits/dataset.yaml
+bash scripts/run_training_yolo.sh --mode real --device 0
+python scripts/check_yolov11_run.py --run-dir runs/yolov11/road_damage_seg
+python -m src.models.yolov11.spot_check --max-images 10
+```
+
 ## Current Status
 
-The repository structure, environment manifests, and Day 0 contract fixtures
-are scaffolded. Individual track implementation has not started.
+Day 0 fixtures and the A-D track scaffolding are present. Track A reports CP1
+completion on HPC; this local checkout does not include the real dataset files.
+Track B has stub/real conversion, training, predictor, status, and validation
+tooling in place, but still needs the real HPC dataset and real YOLO training
+artifacts before CP2 handoff.

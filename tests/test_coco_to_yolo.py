@@ -10,7 +10,7 @@ import yaml
 from src.data.coco_to_yolo import (
     coco_to_yolo_seg,
     generate_dataset_yaml,
-    prepare_yolo_real_dataset,
+    prepare_yolo_split_dataset,
     prepare_yolo_stub_dataset,
 )
 
@@ -155,6 +155,54 @@ def test_coco_to_yolo_seg_clamps_points_slightly_outside_bounds(
     captured = capsys.readouterr()
     assert "clamped 1 polygon point" in captured.out
 
+def test_coco_to_yolo_seg_rejects_non_finite_coordinates(tmp_path: Path) -> None:
+    coco_json_path = tmp_path / "nan_instances.json"
+    coco_json_path.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "bad.jpg", "width": 640, "height": 640}
+                ],
+                "annotations": [
+                    {
+                        "id": 1,
+                        "image_id": 1,
+                        "category_id": 0,
+                        "segmentation": [[10.0, 10.0, float("nan"), 20.0, 30.0, 30.0]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="non-finite"):
+        coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
+
+def test_coco_to_yolo_seg_rejects_zero_area_polygon(tmp_path: Path) -> None:
+    coco_json_path = tmp_path / "zero_area_instances.json"
+    coco_json_path.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "bad.jpg", "width": 640, "height": 640}
+                ],
+                "annotations": [
+                    {
+                        "id": 1,
+                        "image_id": 1,
+                        "category_id": 0,
+                        "segmentation": [[10.0, 10.0, 20.0, 20.0, 30.0, 30.0]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="zero-area"):
+        coco_to_yolo_seg(coco_json_path, tmp_path / "labels")
+
 def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
     tmp_path: Path,
 ) -> None:
@@ -207,57 +255,71 @@ def test_prepare_yolo_stub_dataset_creates_train_val_test_layout(
 
     assert sorted(copied_images) == [f"stub_{index:03d}.jpg" for index in range(20)]
 
-
-def _write_split_coco(split_dir: Path, n_images: int = 2) -> None:
-    (split_dir / "images").mkdir(parents=True, exist_ok=True)
-    images = [
-        {"id": i, "file_name": f"img_{i:03d}.jpg", "width": 100, "height": 100}
-        for i in range(n_images)
-    ]
-    annotations = [
-        {
-            "id": i,
-            "image_id": i,
-            "category_id": 0,
-            "segmentation": [[10.0, 10.0, 30.0, 10.0, 30.0, 30.0, 10.0, 30.0]],
-        }
-        for i in range(n_images)
-    ]
-    coco = {"images": images, "annotations": annotations}
-    with (split_dir / "annotations.json").open("w", encoding="utf-8") as f:
-        json.dump(coco, f)
-
-
-def test_prepare_yolo_real_dataset_writes_labels_next_to_existing_splits(
+def test_prepare_yolo_split_dataset_converts_track_a_split_layout(
     tmp_path: Path,
 ) -> None:
     splits_dir = tmp_path / "splits"
-    for split in ("train", "val", "test"):
-        _write_split_coco(splits_dir / split)
+    class_names = ["D00", "D40"]
 
-    dataset_yaml_path = prepare_yolo_real_dataset(splits_dir, ["Pothole", "Manhole"])
+    for split_name in ("train", "val", "test"):
+        image_dir = splits_dir / split_name / "images"
+        label_dir = splits_dir / split_name / "labels"
+        image_dir.mkdir(parents=True)
+        label_dir.mkdir()
+        (label_dir / "stale.txt").write_text("old label", encoding="utf-8")
 
-    assert dataset_yaml_path == splits_dir / "dataset.yaml"
+        image_name = f"{split_name}_001.jpg"
+        (image_dir / image_name).write_bytes(b"fake image bytes")
+        (splits_dir / split_name / "annotations.json").write_text(
+            json.dumps(
+                {
+                    "images": [
+                        {
+                            "id": 1,
+                            "file_name": image_name,
+                            "width": 100,
+                            "height": 50,
+                        }
+                    ],
+                    "annotations": [
+                        {
+                            "id": 1,
+                            "image_id": 1,
+                            "category_id": 1,
+                            "segmentation": [[0, 0, 100, 0, 100, 50, 0, 50]],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    dataset_yaml_path = prepare_yolo_split_dataset(splits_dir, class_names)
+
     dataset_yaml = yaml.safe_load(dataset_yaml_path.read_text(encoding="utf-8"))
-    assert dataset_yaml["train"] == "train/images"
-    assert dataset_yaml["nc"] == 2
+    assert dataset_yaml == {
+        "path": str(splits_dir.resolve()),
+        "train": "train/images",
+        "val": "val/images",
+        "test": "test/images",
+        "nc": 2,
+        "names": class_names,
+    }
 
-    # Real split images/ are untouched (not copied/moved) — only a
-    # sibling labels/ folder is added, matching Ultralytics' convention.
-    for split in ("train", "val", "test"):
-        label_dir = splits_dir / split / "labels"
-        assert label_dir.is_dir()
-        label_files = sorted(label_dir.glob("*.txt"))
-        assert [p.name for p in label_files] == ["img_000.txt", "img_001.txt"]
-        for label_path in label_files:
-            line = label_path.read_text(encoding="utf-8").strip()
-            assert line.startswith("0 ")  # category_id 0 = Pothole
+    for split_name in ("train", "val", "test"):
+        label_dir = splits_dir / split_name / "labels"
+        assert not (label_dir / "stale.txt").exists()
+        label_path = label_dir / f"{split_name}_001.txt"
+        assert label_path.read_text(encoding="utf-8") == (
+            "1 0.000000 0.000000 1.000000 0.000000 "
+            "1.000000 1.000000 0.000000 1.000000"
+        )
 
-
-def test_prepare_yolo_real_dataset_raises_if_split_missing(tmp_path: Path) -> None:
+def test_prepare_yolo_split_dataset_raises_if_split_missing(tmp_path: Path) -> None:
     splits_dir = tmp_path / "splits"
-    _write_split_coco(splits_dir / "train")
+    (splits_dir / "train" / "images").mkdir(parents=True)
+    (splits_dir / "train" / "annotations.json").write_text("{}", encoding="utf-8")
     # val/ and test/ deliberately not created.
 
-    with pytest.raises(FileNotFoundError, match="splitter"):
-        prepare_yolo_real_dataset(splits_dir, ["Pothole", "Manhole"])
+    with pytest.raises(FileNotFoundError, match="CP1 real dataset is not ready"):
+        prepare_yolo_split_dataset(splits_dir, ["D00", "D40"])

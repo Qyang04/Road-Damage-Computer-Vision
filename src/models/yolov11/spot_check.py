@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-import cv2
+import cv2  # type: ignore[reportMissingImports]
 import numpy as np
+import yaml
 
 from src.pipeline.schemas import DetectionResult
 
@@ -15,11 +19,15 @@ from src.pipeline.schemas import DetectionResult
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 MASK_COLOUR = np.array([0, 0, 255], dtype=np.uint8)
 BOX_COLOUR = (0, 255, 255)
+DEFAULT_WEIGHTS = "runs/yolov11/road_damage_seg/weights/best.pt"
+DEFAULT_IMAGE_DIR = "data/splits/test/images"
+DEFAULT_OUTPUT_DIR = "outputs/yolov11_spot_check"
 
 
 class FramePredictor(Protocol):
     def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
         """Predict detections for one BGR frame."""
+        ...
 
 
 def run_visual_spot_check(
@@ -56,6 +64,43 @@ def run_visual_spot_check(
             }
         )
 
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the B5 visual spot-check command."""
+
+    run_from_args(argv)
+    return 0
+
+
+def run_from_args(
+    argv: list[str] | None = None,
+    *,
+    predictor_factory: Callable[[Path, dict], FramePredictor] | None = None,
+) -> list[dict]:
+    args = _parse_args(argv)
+    weights_path = Path(args.weights)
+    if not weights_path.is_file():
+        raise FileNotFoundError(f"Missing YOLO weights: {weights_path}")
+
+    with Path(args.config).open(encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+
+    factory = predictor_factory or _build_predictor
+    predictor = factory(weights_path, config)
+    summary = run_visual_spot_check(
+        predictor,
+        args.image_dir,
+        args.output_dir,
+        max_images=args.max_images,
+    )
+
+    output_dir = Path(args.output_dir)
+    summary_path = output_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"[OK] Wrote {len(summary)} spot-check preview(s) to {output_dir}")
+    print(f"[OK] Summary: {summary_path}")
     return summary
 
 
@@ -99,3 +144,23 @@ def _draw_detections(
         )
 
     return overlay
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--weights", default=DEFAULT_WEIGHTS)
+    parser.add_argument("--image-dir", default=DEFAULT_IMAGE_DIR)
+    parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--max-images", type=int, default=10)
+    return parser.parse_args(argv)
+
+
+def _build_predictor(weights_path: Path, config: dict) -> FramePredictor:
+    from src.models.yolov11.predictor import YOLOv11Predictor
+
+    return YOLOv11Predictor(weights_path, config)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import shutil
 from collections import defaultdict
@@ -106,6 +107,47 @@ def generate_dataset_yaml(
     return yaml_path
 
 
+def prepare_yolo_split_dataset(
+    splits_dir: str | Path,
+    class_names: list[str],
+    output_path: str | Path | None = None,
+    *,
+    split_names: tuple[str, ...] = ("train", "val", "test"),
+) -> Path:
+    """Prepare a Track-A COCO split directory for Ultralytics training.
+
+    Track A writes ``{split}/annotations.json`` and ``{split}/images``. YOLO
+    segmentation also needs a sibling ``{split}/labels`` directory containing
+    one normalized polygon ``.txt`` file per image.
+    """
+
+    root = Path(splits_dir)
+    for split_name in split_names:
+        split_dir = root / split_name
+        annotations_path = split_dir / "annotations.json"
+        images_dir = split_dir / "images"
+        labels_dir = split_dir / "labels"
+
+        if not annotations_path.is_file():
+            raise FileNotFoundError(
+                f"CP1 real dataset is not ready: expected {annotations_path}"
+            )
+        if not images_dir.is_dir():
+            raise FileNotFoundError(
+                f"CP1 real dataset is not ready: expected {images_dir}"
+            )
+
+        if labels_dir.exists():
+            shutil.rmtree(labels_dir)
+        coco_to_yolo_seg(annotations_path, labels_dir)
+
+    return generate_dataset_yaml(
+        root,
+        class_names,
+        output_path or root / "dataset.yaml",
+    )
+
+
 def prepare_yolo_stub_dataset(
     stub_dir: str | Path,
     output_dir: str | Path,
@@ -161,32 +203,6 @@ def prepare_yolo_stub_dataset(
     return generate_dataset_yaml(yolo_dir, class_names, yolo_dir / "dataset.yaml")
 
 
-def prepare_yolo_real_dataset(
-    splits_dir: str | Path,
-    class_names: list[str],
-) -> Path:
-    """Generate YOLO-seg labels + dataset.yaml for the real, already-split dataset.
-
-    Unlike ``prepare_yolo_stub_dataset``, this doesn't partition or copy
-    images — ``data/splits/{train,val,test}/images/`` already exist
-    (written by ``src/data/splitter.py``). This only writes each split's
-    sibling ``labels/`` folder that Ultralytics expects (same relative
-    path, ``images`` -> ``labels``) plus the top-level ``dataset.yaml``,
-    so YOLOv11-seg trains on real polygon masks instead of silently
-    having no real-data conversion wired up at all.
-    """
-    splits_dir = Path(splits_dir)
-    for split in ("train", "val", "test"):
-        coco_json_path = splits_dir / split / "annotations.json"
-        if not coco_json_path.is_file():
-            raise FileNotFoundError(
-                f"{coco_json_path} not found — run `python -m src.data.splitter` first."
-            )
-        coco_to_yolo_seg(coco_json_path, splits_dir / split / "labels")
-
-    return generate_dataset_yaml(splits_dir, class_names, splits_dir / "dataset.yaml")
-
-
 def _normalise_polygon(
     polygon: list[float],
     width: float,
@@ -198,10 +214,13 @@ def _normalise_polygon(
     Real exported datasets (Roboflow's COCO Segmentation export included)
     can have polygon points that land a fraction of a pixel outside the
     image due to rounding during resize/export — e.g. x=642.0 on a
-    640-wide image. That's export noise, not corrupt data, so points are
-    clamped to the image bounds rather than rejected. Returns the
-    normalised coordinates plus how many points needed clamping, so the
-    caller can report it rather than hide it silently.
+    640-wide image. That's export noise, not corrupt data, so out-of-
+    bounds points are clamped to the image bounds rather than rejected.
+    Non-finite coordinates and zero-area (degenerate) polygons are still
+    rejected outright — those indicate genuinely corrupt annotations, not
+    export rounding. Returns the normalised coordinates plus how many
+    points needed clamping, so the caller can report it rather than hide
+    it silently.
     """
     if len(polygon) % 2 != 0:
         raise ValueError(
@@ -212,19 +231,37 @@ def _normalise_polygon(
             f"Annotation {annotation_id} polygon must contain at least three x/y points"
         )
 
-    normalised: list[str] = []
+    points: list[tuple[float, float]] = []
     n_clamped = 0
     for index in range(0, len(polygon), 2):
         x = float(polygon[index])
         y = float(polygon[index + 1])
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError(
+                f"Annotation {annotation_id} polygon contains non-finite coordinates"
+            )
         clamped_x = min(max(x, 0.0), width)
         clamped_y = min(max(y, 0.0), height)
         if clamped_x != x or clamped_y != y:
             n_clamped += 1
+        points.append((clamped_x, clamped_y))
 
-        normalised.extend([f"{clamped_x / width:.6f}", f"{clamped_y / height:.6f}"])
+    if _polygon_area(points) <= 0.0:
+        raise ValueError(f"Annotation {annotation_id} polygon has zero-area geometry")
+
+    normalised: list[str] = []
+    for x, y in points:
+        normalised.extend([f"{x / width:.6f}", f"{y / height:.6f}"])
 
     return normalised, n_clamped
+
+
+def _polygon_area(points: list[tuple[float, float]]) -> float:
+    doubled_area = sum(
+        x1 * y2 - x2 * y1
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1])
+    )
+    return abs(doubled_area) / 2.0
 
 
 def _split_image_names(
@@ -251,16 +288,3 @@ def _split_image_names(
         "val": shuffled[train_count : train_count + val_count],
         "test": shuffled[train_count + val_count :],
     }
-
-
-if __name__ == "__main__":
-    with open("config.yaml", encoding="utf-8") as config_file:
-        cfg = yaml.safe_load(config_file)
-
-    ordered_class_names = [
-        cfg["classes"][key] for key in sorted(cfg["classes"], key=int)
-    ]
-    dataset_yaml_path = prepare_yolo_real_dataset(
-        cfg["paths"]["data_splits"], ordered_class_names
-    )
-    print(f"[OK] YOLO-seg labels + dataset.yaml written -> {dataset_yaml_path}")
