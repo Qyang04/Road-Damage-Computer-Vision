@@ -6,6 +6,24 @@
 
 ---
 
+## ⚠️ Update (2026-07-22): annotations_coco.json is bbox-only — masks come from labels/
+
+Confirmed by inspecting a live annotation from the real dataset:
+`{'id': 1, 'image_id': 1, 'category_id': 2, 'bbox': [...], 'area': ...,
+'iscrowd': 0}` — no `segmentation` key at all, despite the dataset's own
+README calling it "optional." Since this project needs **instance
+segmentation** (Mask R-CNN in Track C, YOLO-seg in Track B), `bbox`
+alone is not enough. `src/data/kaggle_prepare.py` now also reads
+`labels/{image_stem}.txt` (4-point normalized quadrilaterals, one file
+per image) and attaches each object's polygon as its COCO
+`segmentation`, matched to the corresponding COCO annotation by
+(image, category_id) in file order — before Crack-removal and
+remapping. This means **`labels/` must be uploaded to Google Drive
+alongside `images/` and `annotations_coco.json`** (the original
+`COLAB_SETUP_GUIDE.md` said you didn't need it; that's now corrected).
+`scripts/check_dataset_status.py` flags a missing/empty `labels/` at
+Stage 1 so this can't silently produce mask-less training data.
+
 ## ⚠️ Pivot (2026-07-22): single Kaggle dataset, replaces the 3 Roboflow sources
 
 Track A originally merged three separate Roboflow projects (UAG, Mithun,
@@ -71,8 +89,11 @@ three Roboflow sources. Final dataset (now superseded):
 ```python
 """Prepare the Kaggle Rome/Sacrofano road damage dataset.
 
-Drops the Crack class entirely and remaps the remaining two classes
-(Pothole, Manhole) onto consecutive ids.
+annotations_coco.json ships bbox only (no "segmentation") — confirmed
+by inspecting a live annotation. Attaches each object's 4-point polygon
+from labels/{image_stem}.txt as its COCO segmentation, drops the Crack
+class entirely, and remaps the remaining two classes (Pothole, Manhole)
+onto consecutive ids.
 """
 import json
 import shutil
@@ -80,9 +101,23 @@ from pathlib import Path
 
 DROP_CATEGORY_NAMES = {"crack"}
 
-def remove_crack_class(raw_coco_path, raw_images_dir, output_dir) -> dict:
+def _load_polygon_labels(labels_path, width, height) -> dict[int, list[list[float]]]:
+    """Parse one labels/*.txt file into {class_id: [pixel_poly, ...]},
+    preserving line order per class."""
+    ...  # see src/data/kaggle_prepare.py for the full implementation
+
+def _attach_segmentation_polygons(coco, raw_labels_dir) -> int:
+    """Match each annotation to a labels/*.txt line by (image, category_id),
+    in file order, and set ann["segmentation"] = [pixel_poly]. Returns the
+    count of annotations left with no polygon (missing/short labels file)."""
+    ...  # see src/data/kaggle_prepare.py for the full implementation
+
+def remove_crack_class(raw_coco_path, raw_images_dir, output_dir, raw_labels_dir=None) -> dict:
     with open(raw_coco_path, encoding="utf-8") as f:
         coco = json.load(f)
+
+    if raw_labels_dir is not None:
+        _attach_segmentation_polygons(coco, Path(raw_labels_dir))
 
     kept_categories = [
         c for c in coco["categories"] if c["name"].strip().lower() not in DROP_CATEGORY_NAMES
@@ -97,7 +132,7 @@ def remove_crack_class(raw_coco_path, raw_images_dir, output_dir) -> dict:
     for ann in coco["annotations"]:
         if ann["category_id"] not in old_to_new_cat_id:
             continue  # Crack annotation — dropped
-        new_ann = dict(ann)
+        new_ann = dict(ann)  # carries the attached "segmentation" through
         new_ann["category_id"] = old_to_new_cat_id[ann["category_id"]]
         filtered_annotations.append(new_ann)
 
@@ -127,11 +162,20 @@ def remove_crack_class(raw_coco_path, raw_images_dir, output_dir) -> dict:
 - Category matching is by lowercased **name**, not the dataset's own id
   numbering (`0 Pothole, 1 Crack, 2 Manhole`), so a re-export that
   reorders categories still works.
+- Polygon-to-annotation matching is by **(image, category_id), in file
+  order** — the two formats derive from the same source polygons but
+  don't share an explicit object id, so position within an
+  (image, class) group is the only reliable link.
+- These are coarse **4-point quadrilateral masks**, not freeform
+  pixel-accurate polygons — a reasonable fit for the roughly-convex
+  Pothole/Manhole classes kept here.
 
 **Exit check:** `tests/test_kaggle_prepare.py` — Crack annotations are
 dropped, `Pothole`/`Manhole` remap to `0`/`1`, all images (including
-now-empty ones) are copied across, and the function degrades gracefully
-if no category is literally named "Crack".
+now-empty ones) are copied across, segmentation polygons are correctly
+denormalized and attached when `labels/` is supplied, and the function
+degrades gracefully if no category is literally named "Crack" or a
+labels file is missing.
 
 ---
 
