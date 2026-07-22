@@ -89,9 +89,11 @@ real sources on Google Drive (Kaggle + RDD Dataset 11 v2):
   ready; Track C reads `data/splits/*/annotations.json` — COCO, with
   segmentation — directly).
 
-Still open: eyeball `outputs/dedup_review/` (24 sample pairs) to
-visually confirm the cross-source dedup decisions before treating this
-as final; sync `data/merged` + `data/splits` + `outputs/dedup_review`
+Dedup review confirmed (2026-07-22): all 24 sampled pairs visually
+inspected and look like genuine near-duplicates — threshold 5 has no
+false-positive merges of different scenes on this dataset.
+
+Still open: sync `data/merged` + `data/splits` + `outputs/dedup_review`
 to Drive (Colab Cell 8); re-record the A5 baseline mAP for the 4-class
 taxonomy (`bash scripts/run_baseline_eval.sh`).
 
@@ -447,8 +449,8 @@ in Tracks B/C.
 - [x] **CP1 reached (merged 4-class dataset)**: `config.yaml ->
       paths.data_splits` = `data/splits`, `classes` = the 4-class
       taxonomy — Tracks B and C's `num_classes` follows automatically
-- [ ] **Not yet done**: eyeball `outputs/dedup_review/` (24 sample
-      pairs) to visually confirm the cross-source dedup decisions
+- [x] Eyeballed `outputs/dedup_review/` (24 sample pairs) — all look
+      like genuine near-duplicates, no false-positive merges
 - [ ] **Not yet done**: sync `data/merged` + `data/splits` +
       `outputs/dedup_review` to Drive (Cell 8) — not yet confirmed done
       for this merged run
