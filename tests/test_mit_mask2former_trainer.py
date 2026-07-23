@@ -136,7 +136,7 @@ def _write_subset(root: Path) -> tuple[InstanceDatasetSpec, Path]:
             {
                 "id": 1000 + image_id,
                 "image_id": image_id,
-                "category_id": (image_id - 1) % 10,
+                "category_id": (image_id - 1) % len(ROAD_DAMAGE_CLASSES),
                 "bbox": [10, 10, 40, 40],
                 "area": 1600,
                 "iscrowd": 0,
@@ -418,7 +418,7 @@ def test_overfit_config_rejects_project_class_drift(tmp_path: Path) -> None:
     checkpoint = tmp_path / "mit_b0.pth"
     checkpoint.write_bytes(b"pretrained")
     project = _project_config()
-    project["classes"][9] = "wrong"
+    project["classes"][3] = "wrong"
 
     with pytest.raises(ValueError, match="classes must match"):
         build_overfit_training_config(

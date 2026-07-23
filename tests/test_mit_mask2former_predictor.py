@@ -319,6 +319,28 @@ def test_predictor_builds_locked_config_checkpoint_and_device(tmp_path: Path) ->
     assert device == "cuda:0"
 
 
+def test_predictor_builds_member_dataset_class_contract(tmp_path: Path) -> None:
+    member_classes = ("Pothole", "Manhole", "Alligator Crack", "Patch")
+    project_config = _project_config()
+    project_config["classes"] = {
+        index: name for index, name in enumerate(member_classes)
+    }
+    predictor, detector, _ = _predictor(
+        tmp_path,
+        FakeResult(_instances(64, 64, labels=(3,), scores=(0.9,))),
+        project_config=project_config,
+    )
+
+    detections = predictor.predict_frame(np.zeros((64, 64, 3), dtype=np.uint8))
+
+    assert detections[0].class_name == "Patch"
+    built_config = detector.calls[0][0]
+    assert built_config["model"]["panoptic_head"]["num_things_classes"] == 4
+    assert built_config["test_dataloader"]["dataset"]["metainfo"] == {
+        "classes": member_classes
+    }
+
+
 def test_predict_frame_rejects_wrong_sized_framework_mask(tmp_path: Path) -> None:
     predictor, _, _ = _predictor(
         tmp_path,
@@ -371,9 +393,9 @@ def test_predict_frame_rejects_invalid_bgr_frame(
 
 def test_predictor_rejects_project_class_schema_drift(tmp_path: Path) -> None:
     project_config = _project_config()
-    project_config["classes"][9] = "unexpected"
+    project_config["classes"].pop(1)
 
-    with pytest.raises(ValueError, match="locked road-damage schema"):
+    with pytest.raises(ValueError, match="contiguous"):
         _predictor(
             tmp_path,
             FakeResult(_instances(64, 64, labels=(), scores=())),

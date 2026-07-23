@@ -23,13 +23,20 @@ def prepare_mit_b0_mask2former_config(
     *,
     training_image_size: int = 640,
     pretrained_checkpoint: str | Path | None = None,
+    num_things_classes: int = ROAD_DAMAGE_NUM_THINGS_CLASSES,
 ) -> tuple[MutableMapping[str, Any], dict[str, object]]:
-    """Replace only the official backbone-facing contract with locked MiT-B0."""
+    """Replace the official backbone and class contracts with validated values."""
 
     if training_image_size < 64 or training_image_size % 32:
         raise ValueError(
             "training image size must be at least 64 and divisible by 32"
         )
+    if (
+        isinstance(num_things_classes, bool)
+        or not isinstance(num_things_classes, int)
+        or num_things_classes <= 0
+    ):
+        raise ValueError("number of thing classes must be a positive integer")
 
     model_config, _ = prepare_official_model_config(config)
     data_preprocessor = _mutable_mapping(
@@ -97,10 +104,10 @@ def prepare_mit_b0_mask2former_config(
     batch_pad["size"] = (training_image_size, training_image_size)
     head["in_channels"] = list(MIT_B0_OUTPUT_CHANNELS)
     head["strides"] = list(MIT_OUTPUT_STRIDES)
-    head["num_things_classes"] = ROAD_DAMAGE_NUM_THINGS_CLASSES
+    head["num_things_classes"] = num_things_classes
     head["num_stuff_classes"] = 0
-    loss_cls["class_weight"] = [1.0] * ROAD_DAMAGE_NUM_THINGS_CLASSES + [0.1]
-    fusion_head["num_things_classes"] = ROAD_DAMAGE_NUM_THINGS_CLASSES
+    loss_cls["class_weight"] = [1.0] * num_things_classes + [0.1]
+    fusion_head["num_things_classes"] = num_things_classes
     fusion_head["num_stuff_classes"] = 0
 
     evidence = {
@@ -108,7 +115,7 @@ def prepare_mit_b0_mask2former_config(
         "backbone_type": "MiTB0Backbone",
         "backbone_output_channels": list(MIT_B0_OUTPUT_CHANNELS),
         "backbone_output_strides": list(MIT_OUTPUT_STRIDES),
-        "num_things_classes": ROAD_DAMAGE_NUM_THINGS_CLASSES,
+        "num_things_classes": num_things_classes,
         "num_stuff_classes": 0,
         "num_queries": MASK2FORMER_NUM_QUERIES,
         "pixel_decoder_type": "MSDeformAttnPixelDecoder",

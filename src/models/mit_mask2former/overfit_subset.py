@@ -26,6 +26,7 @@ def create_overfit_subset(
     *,
     subset_size: int = DEFAULT_OVERFIT_IMAGES,
     seed: int = DEFAULT_OVERFIT_SEED,
+    classes: Sequence[str] = ROAD_DAMAGE_CLASSES,
 ) -> dict[str, Any]:
     """Select a stable, diverse CP1 subset and write COCO plus audit manifest."""
 
@@ -36,6 +37,7 @@ def create_overfit_subset(
         )
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("overfit subset seed must be an integer")
+    class_names = _validated_class_names(classes)
 
     source_path = Path(source_annotations).expanduser().resolve()
     if not source_path.is_file():
@@ -49,7 +51,7 @@ def create_overfit_subset(
     payload = _load_coco(source_path)
     images = _unique_records(payload, "images", "image")
     annotations = _unique_records(payload, "annotations", "annotation")
-    categories = _validated_categories(payload)
+    categories = _validated_categories(payload, class_names)
     if len(images) < subset_size:
         raise ValueError(
             f"source COCO contains fewer images ({len(images)}) than the requested "
@@ -113,8 +115,8 @@ def create_overfit_subset(
     selected: set[int] = set()
     reasons: dict[int, set[str]] = defaultdict(set)
     class_order = sorted(
-        ROAD_DAMAGE_CLASSES,
-        key=lambda name: (class_support[name], ROAD_DAMAGE_CLASSES.index(name)),
+        class_names,
+        key=lambda name: (class_support[name], class_names.index(name)),
     )
     for class_name in class_order:
         candidates = [
@@ -244,14 +246,14 @@ def create_overfit_subset(
             for image_id in positive_ids
         ),
         "category_instances": {
-            name: selected_class_counts[name] for name in ROAD_DAMAGE_CLASSES
+            name: selected_class_counts[name] for name in class_names
         },
         "selection_reasons_by_image": {
             str(image_id): sorted(reasons[image_id]) for image_id in selected_ids
         },
         "known_limitation": (
-            "Current CP1 masks are provisional and may be box-derived; this subset "
-            "is only for engineering overfit, checkpoint, resume, and output checks."
+            "This subset is engineering-only; full scientific use requires the "
+            "dataset quality gate and frozen split manifest to pass separately."
         ),
     }
     manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -288,7 +290,10 @@ def _unique_records(
     return value
 
 
-def _validated_categories(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+def _validated_categories(
+    payload: Mapping[str, Any],
+    class_names: tuple[str, ...],
+) -> list[Mapping[str, Any]]:
     categories = _unique_records(payload, "categories", "category")
     by_name: dict[str, Mapping[str, Any]] = {}
     for category in categories:
@@ -298,9 +303,23 @@ def _validated_categories(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]
         if name in by_name:
             raise ValueError("source COCO contains duplicate category names")
         by_name[name] = category
-    if set(by_name) != set(ROAD_DAMAGE_CLASSES):
+    if set(by_name) != set(class_names):
         raise ValueError("source COCO categories do not match the road-damage contract")
-    return [by_name[name] for name in ROAD_DAMAGE_CLASSES]
+    return [by_name[name] for name in class_names]
+
+
+def _validated_class_names(classes: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(classes, (str, bytes)):
+        raise ValueError("overfit classes must be a sequence of class names")
+    class_names = tuple(classes)
+    if not class_names or any(
+        not isinstance(name, str) or not name.strip() for name in class_names
+    ):
+        raise ValueError("overfit classes must contain non-empty strings")
+    class_names = tuple(name.strip() for name in class_names)
+    if len(set(class_names)) != len(class_names):
+        raise ValueError("overfit classes must be unique")
+    return class_names
 
 
 def _add_shape_representative(

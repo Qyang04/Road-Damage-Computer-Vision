@@ -70,6 +70,7 @@ def run_real_batch_fixture(
     model_config, architecture = prepare_mit_b0_mask2former_config(
         config,
         training_image_size=image_size,
+        num_things_classes=len(spec.classes),
     )
     config_source = _config_source_path(config)
     fixed_size = _batch_fixed_size(model_config)
