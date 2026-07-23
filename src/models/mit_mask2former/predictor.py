@@ -13,7 +13,7 @@ import numpy as np
 from src.pipeline.schemas import DetectionResult
 
 from .config import prepare_mit_b0_mask2former_config
-from .contracts import ROAD_DAMAGE_CLASSES
+from .contracts import ROAD_DAMAGE_CLASSES, class_names_from_config
 from .official_fixture import OFFICIAL_MASK2FORMER_CONFIG
 
 
@@ -34,7 +34,7 @@ class MiTMask2FormerPredictor:
         if not checkpoint.is_file():
             raise FileNotFoundError(f"MiT-Mask2Former checkpoint not found: {checkpoint}")
 
-        self.class_names = _locked_class_names(config)
+        self.class_names = class_names_from_config(config)
         predictor_config = _mapping(
             config.get("mit_mask2former"),
             "config.mit_mask2former",
@@ -49,6 +49,7 @@ class MiTMask2FormerPredictor:
         model_config = build_mit_b0_inference_config(
             load_base(),
             image_size=image_size,
+            class_names=self.class_names,
         )
         build_detector = detector_builder or _load_detector_builder()
         self._inference = inference_func or _load_inference_func()
@@ -100,6 +101,7 @@ def build_mit_b0_inference_config(
     official_config: Any,
     *,
     image_size: int,
+    class_names: Sequence[str] = ROAD_DAMAGE_CLASSES,
 ) -> Any:
     """Adapt the pinned official config for raw-frame instance inference."""
 
@@ -107,6 +109,7 @@ def build_mit_b0_inference_config(
     model_config, _ = prepare_mit_b0_mask2former_config(
         config,
         training_image_size=image_size,
+        num_things_classes=len(class_names),
     )
     test_cfg = _mapping(model_config.get("test_cfg"), "model.test_cfg")
     _expect(test_cfg.get("panoptic_on"), False, "instance config panoptic_on")
@@ -143,7 +146,7 @@ def build_mit_b0_inference_config(
 
     resize["scale"] = (image_size, image_size)
     dataset["pipeline"] = [load, resize, pack]
-    dataset["metainfo"] = {"classes": ROAD_DAMAGE_CLASSES}
+    dataset["metainfo"] = {"classes": tuple(class_names)}
     return config
 
 
@@ -209,21 +212,6 @@ def _to_numpy(value: Any) -> np.ndarray:
     if not callable(numpy_method):
         raise RuntimeError("Mask2Former output tensor cannot be converted to NumPy")
     return np.asarray(numpy_method())
-
-
-def _locked_class_names(config: Mapping[str, Any]) -> tuple[str, ...]:
-    classes = _mapping(config.get("classes"), "config.classes")
-    try:
-        indexed = sorted((int(key), str(value)) for key, value in classes.items())
-    except (TypeError, ValueError) as error:
-        raise ValueError("config.classes keys must be integer class IDs") from error
-    expected_ids = list(range(len(ROAD_DAMAGE_CLASSES)))
-    if [class_id for class_id, _ in indexed] != expected_ids:
-        raise ValueError("config.classes IDs do not match the locked road-damage schema")
-    class_names = tuple(name for _, name in indexed)
-    if class_names != ROAD_DAMAGE_CLASSES:
-        raise ValueError("config.classes names do not match the locked road-damage schema")
-    return class_names
 
 
 def _image_size(config: Mapping[str, Any]) -> int:

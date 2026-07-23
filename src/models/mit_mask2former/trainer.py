@@ -17,7 +17,7 @@ import sys
 from typing import Any
 
 from .config import prepare_mit_b0_mask2former_config
-from .contracts import ROAD_DAMAGE_CLASSES
+from .contracts import class_names_from_config
 from .dataset import (
     InstanceDatasetSpec,
     build_dataset_config,
@@ -165,7 +165,11 @@ def build_overfit_training_config(
     """Build the plain, FP32, engineering-only 20-image overfit config."""
 
     settings = _locked_settings(project_config)
-    _validate_project_classes(project_config)
+    class_names = class_names_from_config(project_config)
+    if class_names != spec.classes:
+        raise ValueError(
+            "project classes must match the dataset class order exactly"
+        )
     image_size = _positive_integer(
         _mapping(project_config.get("preprocessing"), "preprocessing").get(
             "input_size"
@@ -197,6 +201,7 @@ def build_overfit_training_config(
         config,
         training_image_size=image_size,
         pretrained_checkpoint=checkpoint_path,
+        num_things_classes=len(class_names),
     )
     config["model"] = model_config
     config["custom_imports"] = {
@@ -331,6 +336,8 @@ def build_overfit_training_config(
         "reproducibility_policy": "seeded_best_effort",
         "resume": bool(resume),
         "topology_loss_enabled": architecture["topology_loss_enabled"],
+        "classes": list(class_names),
+        "num_things_classes": len(class_names),
     }
 
 
@@ -369,18 +376,6 @@ def _locked_settings(project_config: Mapping[str, Any]) -> dict[str, Any]:
             "checkpoint_interval",
         ),
     }
-
-
-def _validate_project_classes(project_config: Mapping[str, Any]) -> None:
-    classes = _mapping(project_config.get("classes"), "classes")
-    try:
-        indexed = sorted((int(key), str(value)) for key, value in classes.items())
-    except (TypeError, ValueError) as exc:
-        raise ValueError("project classes must use integer IDs") from exc
-    if [index for index, _ in indexed] != list(range(len(ROAD_DAMAGE_CLASSES))):
-        raise ValueError("project classes must match the locked road-damage IDs")
-    if tuple(name for _, name in indexed) != ROAD_DAMAGE_CLASSES:
-        raise ValueError("project classes must match the locked road-damage names")
 
 
 def _load_manifest(path: str | Path, spec: InstanceDatasetSpec) -> Mapping[str, Any]:
