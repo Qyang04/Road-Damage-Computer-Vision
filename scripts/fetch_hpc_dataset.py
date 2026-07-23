@@ -198,7 +198,6 @@ def _run_gdown(url: str, staging: Path) -> None:
             sys.executable,
             "-m",
             "gdown",
-            "--fuzzy",
             "--continue",
             url,
             "-O",

@@ -158,7 +158,10 @@ def test_valid_nested_drive_folder_replaces_active_dataset(tmp_path: Path) -> No
     assert not list(target.parent.glob(".splits-backup-*"))
 
 
-def test_gdown_command_downloads_single_zip_not_a_folder(monkeypatch, tmp_path: Path) -> None:
+def test_gdown_command_downloads_single_zip_with_gdown_v6(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
     observed: dict[str, object] = {}
 
     def run(command: list[str], *, check: bool) -> None:
@@ -174,7 +177,8 @@ def test_gdown_command_downloads_single_zip_not_a_folder(monkeypatch, tmp_path: 
 
     command = observed["command"]
     assert isinstance(command, list)
-    assert command[1:4] == ["-m", "gdown", "--fuzzy"]
+    assert command[1:3] == ["-m", "gdown"]
+    assert "--fuzzy" not in command
     assert "--folder" not in command
     assert "--continue" in command
     assert command[-2] == "-O"
