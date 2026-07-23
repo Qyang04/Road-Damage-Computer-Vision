@@ -61,15 +61,18 @@ def test_config_has_day_zero_stub_and_evaluation_keys() -> None:
     assert config["maskrcnn"]["phase1_epochs"] == 5
     assert config["maskrcnn"]["phase2_epochs"] == 20
 
-def test_unified_class_mapping_has_four_classes() -> None:
-    # Post-pivot: Kaggle (Pothole, Manhole; Crack dropped) merged with RDD
-    # Dataset 11 (Pothole, Alligator Crack, Patch) onto one fixed taxonomy.
+def test_unified_class_mapping_has_six_classes() -> None:
+    # Post-pivot: Kaggle (Pothole, Manhole; Crack dropped), RDD Dataset 11
+    # (Pothole, Alligator Crack, Patch), and Pothole-Mix (Pothole, Alligator
+    # Crack, Longitudinal Crack, Transverse Crack) merged onto one fixed
+    # taxonomy.
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
 
-    assert len(config["classes"]) == 4
+    assert len(config["classes"]) == 6
     assert set(config["classes"].values()) == {
         "Pothole", "Manhole", "Alligator Crack", "Patch",
+        "Longitudinal Crack", "Transverse Crack",
     }
 
 def test_detection_result_contract_shape() -> None:

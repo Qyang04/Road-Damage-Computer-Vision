@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Track A — prepare the merged multi-source road damage dataset.
 #
-# Sources (both must already be downloaded and placed on Drive/local
-# disk — see COLAB_SETUP_GUIDE.md):
+# Sources (all must already be downloaded/organized and placed on
+# Drive/local disk — see COLAB_SETUP_GUIDE.md):
 #   Kaggle Rome/Sacrofano (Pothole, Manhole)         - data/raw/kaggle_road_damage
 #   RDD Dataset 11, Roboflow v2 (Pothole, Alligator  - data/raw/rdd_road_damage
 #     Crack, Patch)
+#   Pothole-Mix, manually sorted into class folders  - data/raw/pothole_mix
+#     (Pothole, Alligator/Longitudinal/Transverse
+#     Crack) — optional, skipped if not present
 #
 # Usage:
 #   bash scripts/prepare_dataset.sh              # status check only
@@ -25,8 +28,14 @@ if [[ "${1:-}" == "--full" ]]; then
     echo "=== A2a: Kaggle - removing Crack class, attaching segmentation ==="
     python -m src.data.kaggle_prepare
 
+    if [[ -d data/raw/pothole_mix ]]; then
+        echo
+        echo "=== A2a2: Pothole-Mix - converting per-class masks to COCO polygons ==="
+        python -m src.data.pothole_mix_prepare
+    fi
+
     echo
-    echo "=== A2b: Merging Kaggle + RDD Dataset 11 (dedup threshold ${DEDUP_THRESHOLD}) ==="
+    echo "=== A2b: Merging Kaggle + RDD Dataset 11 + Pothole-Mix (dedup threshold ${DEDUP_THRESHOLD}) ==="
     python -m src.data.merge_sources --threshold "${DEDUP_THRESHOLD}"
 
     echo
@@ -54,8 +63,9 @@ if [[ "${1:-}" == "--full" ]]; then
     echo "  2. Eyeball outputs/dedup_review/ - high-Hamming-distance"
     echo "     pairs should still look like genuine near-duplicates, not"
     echo "     two different scenes. Re-run with --full <threshold> if not."
-    echo "  3. Confirm config.yaml classes are the 4-class taxonomy"
-    echo "     (Pothole, Manhole, Alligator Crack, Patch)."
+    echo "  3. Confirm config.yaml classes are the 6-class taxonomy"
+    echo "     (Pothole, Manhole, Alligator Crack, Patch, Longitudinal"
+    echo "     Crack, Transverse Crack)."
     echo "  4. Point Lui (Track B) and Irene (Track C) at data/splits/ -"
     echo "     data/splits/dataset.yaml + YOLO-seg labels are ready for"
     echo "     Track B; Track C reads data/splits/*/annotations.json"
