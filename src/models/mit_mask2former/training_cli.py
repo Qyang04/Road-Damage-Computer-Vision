@@ -1,4 +1,4 @@
-"""CLI for build, one-step smoke, and bounded CP1 overfit training."""
+"""CLI for build, one-step smoke, and bounded engineering overfit training."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def main(
         config = _load_project_config(args.config)
         class_names = class_names_from_config(config)
         spec = InstanceDatasetSpec(
-            name="current-cp1-overfit",
+            name=args.dataset_name,
             data_root=args.data_root,
             ann_file=args.ann_file,
             image_prefix=args.image_prefix,
@@ -75,6 +75,7 @@ def main(
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("build", "smoke", "overfit"), required=True)
+    parser.add_argument("--dataset-name", default="current-cp1-overfit")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"))
     parser.add_argument("--data-root", type=Path, default=Path("data/splits"))
     parser.add_argument("--ann-file", default="mit_mask2former_overfit/annotations.json")
