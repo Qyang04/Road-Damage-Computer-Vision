@@ -74,10 +74,13 @@ Runs, in order:
    dedup-review images to `outputs/dedup_review/` for you to check.
 4. `python -m src.data.splitter` — stratified 70/15/15 split into
    `data/splits/`.
-5. `python -m src.data.coco_to_yolo` — writes real **polygon** (not
-   bbox) YOLO-seg `labels/` next to each split's `images/`, plus
-   `data/splits/dataset.yaml`, so Track B's YOLOv11-seg has a ready
-   real-data conversion (previously only the stub dataset had this).
+5. `python -m src.models.yolov11.training_cli --mode real --prepare-only`
+   — writes real **polygon** (not bbox) YOLO-seg `labels/` next to each
+   split's `images/`, plus `data/splits/dataset.yaml`, so Track B's
+   YOLOv11-seg has a ready real-data conversion (previously only the
+   stub dataset had this). Note: `src/data/coco_to_yolo.py` itself has
+   no `__main__` entry point — `prepare_yolo_split_dataset()` is only
+   invoked through this CLI's `--prepare-only` flag.
 6. `python scripts/check_dataset_status.py` — reports every stage.
 
 Do NOT skip step 1/2 by pointing the splitter directly at a raw

@@ -49,7 +49,7 @@ if [[ "${1:-}" == "--full" ]]; then
 
     echo
     echo "=== A3b: YOLO-seg labels + dataset.yaml for Track B ==="
-    python -m src.data.coco_to_yolo
+    python -m src.models.yolov11.training_cli --mode real --prepare-only
 
     echo
     echo "=== Final dataset status ==="
