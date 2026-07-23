@@ -53,6 +53,8 @@ def test_training_cli_maps_build_arguments_without_starting_training(
         [
             "--mode",
             "build",
+            "--dataset-name",
+            "stage-b-six-class-overfit",
             "--config",
             str(project_config),
             "--data-root",
@@ -77,6 +79,7 @@ def test_training_cli_maps_build_arguments_without_starting_training(
     assert observed["mode"] == "build"
     assert observed["resume"] is False
     assert observed["device"] == 0
+    assert observed["spec"].name == "stage-b-six-class-overfit"
     assert observed["spec"].ann_file == "overfit/annotations.json"
     assert observed["spec"].classes == (
         "Pothole",
@@ -90,6 +93,29 @@ def test_training_cli_maps_build_arguments_without_starting_training(
 def test_training_cli_rejects_resume_outside_overfit_mode(capsys) -> None:
     assert main(["--mode", "smoke", "--resume"], runner=lambda *a, **k: {}) == 2
     assert "--resume is only valid" in capsys.readouterr().err
+
+
+def test_training_cli_rejects_blank_dataset_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_config = tmp_path / "config.yaml"
+    project_config.write_text("classes:\n  0: Pothole\n", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "--mode",
+            "build",
+            "--dataset-name",
+            "   ",
+            "--config",
+            str(project_config),
+        ],
+        runner=lambda *args, **kwargs: pytest.fail("runner must not start"),
+    )
+
+    assert exit_code == 2
+    assert "dataset name must not be empty" in capsys.readouterr().err
 
 
 def test_training_cli_reports_runner_failure(capsys) -> None:
