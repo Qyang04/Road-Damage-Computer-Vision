@@ -34,6 +34,32 @@ def test_extract_polygons_finds_one_polygon_per_disconnected_blob() -> None:
         assert len(poly["segmentation"]) % 2 == 0
 
 
+def test_extract_polygons_merges_specks_only_a_few_pixels_apart() -> None:
+    # Simulates one crack rasterised as a sparse row of nearby specks
+    # (as opposed to one solid stroke) - closing should bridge these
+    # small (<7px) gaps into a single instance rather than many.
+    mask = _solid_mask(
+        100, 100,
+        [(10, 10, 2, 2), (15, 10, 2, 2), (20, 10, 2, 2), (25, 10, 2, 2)],
+    )
+
+    polygons = _extract_polygons_from_mask(mask, min_area=1.0)
+
+    assert len(polygons) == 1
+
+
+def test_extract_polygons_keeps_distant_clusters_separate_despite_closing() -> None:
+    # Two genuinely separate cracks, each internally speckled but far
+    # apart from each other - closing must not fuse them together.
+    cluster_a = [(10, 10, 2, 2), (15, 10, 2, 2), (20, 10, 2, 2)]
+    cluster_b = [(70, 70, 2, 2), (75, 70, 2, 2), (80, 70, 2, 2)]
+    mask = _solid_mask(100, 100, cluster_a + cluster_b)
+
+    polygons = _extract_polygons_from_mask(mask, min_area=1.0)
+
+    assert len(polygons) == 2
+
+
 def test_extract_polygons_drops_blobs_below_min_area() -> None:
     mask = _solid_mask(100, 100, [(5, 5, 20, 20), (60, 60, 2, 2)])
 
