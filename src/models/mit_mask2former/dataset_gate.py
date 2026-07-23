@@ -35,11 +35,18 @@ def run_dataset_preview(
     *,
     output_dir: str | Path = "outputs/mit_mask2former_dataset_review",
     image_size: int = 640,
+    image_id: int | None = None,
     runtime: DatasetPreviewRuntime | None = None,
 ) -> dict[str, object]:
     """Validate, load, and render one original/transformed GT sample."""
 
-    dataset_evidence = inspect_coco_dataset(spec)
+    dataset_evidence = inspect_coco_dataset(spec, image_id=image_id)
+    selected_dataset_index = dataset_evidence["selected_dataset_index"]
+    if isinstance(selected_dataset_index, bool) or not isinstance(
+        selected_dataset_index,
+        int,
+    ):
+        raise RuntimeError("selected dataset index must be an integer")
     resolved_runtime = runtime or _load_runtime()
     resolved_runtime.register_modules()
 
@@ -48,12 +55,14 @@ def run_dataset_preview(
         spec,
         transformed=False,
         image_size=image_size,
+        dataset_index=selected_dataset_index,
     )
     transformed = _load_sample(
         resolved_runtime,
         spec,
         transformed=True,
         image_size=image_size,
+        dataset_index=selected_dataset_index,
     )
     expected_image_id = dataset_evidence["selected_image_id"]
     if (
@@ -129,11 +138,13 @@ def _load_sample(
     *,
     transformed: bool,
     image_size: int,
+    dataset_index: int,
 ) -> _LoadedSample:
     dataset_config = build_dataset_config(
         spec,
         transformed=transformed,
         image_size=image_size,
+        dataset_index=dataset_index,
     )
     dataset = runtime.build_dataset(dataset_config)
     dataset_meta = getattr(dataset, "metainfo", None)

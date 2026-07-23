@@ -65,6 +65,31 @@ def _write_coco_fixture(root: Path) -> InstanceDatasetSpec:
     )
 
 
+def _append_annotated_image(
+    spec: InstanceDatasetSpec,
+    *,
+    image_id: int = 84,
+    file_name: str = "requested.jpg",
+) -> None:
+    (spec.image_root / file_name).write_bytes(b"requested image fixture")
+    coco = json.loads(spec.annotation_path.read_text(encoding="utf-8"))
+    coco["images"].append(
+        {"id": image_id, "file_name": file_name, "width": 10, "height": 8}
+    )
+    coco["annotations"].append(
+        {
+            "id": 8,
+            "image_id": image_id,
+            "category_id": 101,
+            "bbox": [2, 2, 4, 3],
+            "area": 12,
+            "iscrowd": 0,
+            "segmentation": [[2, 2, 6, 2, 6, 5, 2, 5]],
+        }
+    )
+    spec.annotation_path.write_text(json.dumps(coco), encoding="utf-8")
+
+
 def test_current_cp1_contract_has_the_expected_ten_class_names() -> None:
     assert ROAD_DAMAGE_CLASSES == (
         "D00",
@@ -105,6 +130,71 @@ def test_dataset_spec_is_swappable_without_requiring_zero_based_coco_ids(
     assert evidence["images"] == 1
     assert evidence["annotations"] == 1
     assert evidence["max_instances_per_image"] == 1
+    assert evidence["selected_dataset_index"] == 0
+
+
+def test_coco_preflight_selects_requested_annotated_image_id(tmp_path: Path) -> None:
+    spec = _write_coco_fixture(tmp_path)
+    _append_annotated_image(spec)
+
+    evidence = inspect_coco_dataset(spec, image_id=84)
+
+    assert evidence["selected_image_id"] == 84
+    assert evidence["selected_dataset_index"] == 1
+    assert evidence["selected_instances"] == 1
+    assert evidence["selected_image_path"] == str(
+        (tmp_path / "train" / "images" / "requested.jpg").resolve()
+    )
+
+
+def test_selected_dataset_index_matches_framework_filtering_with_crowd_image(
+    tmp_path: Path,
+) -> None:
+    spec = _write_coco_fixture(tmp_path)
+    (spec.image_root / "crowd.jpg").write_bytes(b"crowd image fixture")
+    coco = json.loads(spec.annotation_path.read_text(encoding="utf-8"))
+    coco["images"].insert(
+        0,
+        {"id": 21, "file_name": "crowd.jpg", "width": 10, "height": 8},
+    )
+    coco["annotations"].insert(
+        0,
+        {
+            "id": 6,
+            "image_id": 21,
+            "category_id": 101,
+            "bbox": [1, 1, 6, 5],
+            "area": 30,
+            "iscrowd": 1,
+            "segmentation": [[1, 1, 7, 1, 7, 6, 1, 6]],
+        },
+    )
+    spec.annotation_path.write_text(json.dumps(coco), encoding="utf-8")
+
+    evidence = inspect_coco_dataset(spec, image_id=42)
+
+    assert evidence["selected_dataset_index"] == 1
+
+
+def test_coco_preflight_rejects_unknown_requested_image_id(tmp_path: Path) -> None:
+    spec = _write_coco_fixture(tmp_path)
+
+    with pytest.raises(ValueError, match="requested image_id 999 does not exist"):
+        inspect_coco_dataset(spec, image_id=999)
+
+
+def test_coco_preflight_rejects_requested_image_without_instances(
+    tmp_path: Path,
+) -> None:
+    spec = _write_coco_fixture(tmp_path)
+    coco = json.loads(spec.annotation_path.read_text(encoding="utf-8"))
+    coco["images"].append(
+        {"id": 84, "file_name": "empty.jpg", "width": 10, "height": 8}
+    )
+    spec.annotation_path.write_text(json.dumps(coco), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="requested image_id 84 has no non-crowd"):
+        inspect_coco_dataset(spec, image_id=84)
 
 
 def test_coco_preflight_rejects_category_name_drift(tmp_path: Path) -> None:
@@ -213,6 +303,19 @@ def test_dataset_configs_are_deterministic_and_keep_masks_aligned(
     ]
 
 
+def test_dataset_config_can_select_one_filtered_dataset_index(tmp_path: Path) -> None:
+    spec = _write_coco_fixture(tmp_path)
+
+    config = build_dataset_config(
+        spec,
+        transformed=False,
+        image_size=640,
+        dataset_index=3,
+    )
+
+    assert config["indices"] == [3]
+
+
 def test_dataloader_config_is_a_single_deterministic_batch() -> None:
     dataset = object()
 
@@ -312,6 +415,7 @@ def test_preview_gate_loads_same_real_sample_and_writes_gt_evidence(
         spec,
         output_dir=tmp_path / "preview",
         image_size=640,
+        image_id=42,
         runtime=runtime,
     )
 
@@ -330,6 +434,7 @@ def test_preview_gate_loads_same_real_sample_and_writes_gt_evidence(
     assert transformed_report["mask_areas"] == [409600]
     assert registrations == [True]
     assert len(built_configs) == 2
+    assert all(config["indices"] == [0] for config in built_configs)
     assert rendered == [
         tmp_path / "preview" / "original_gt.png",
         tmp_path / "preview" / "transformed_gt.png",
@@ -459,6 +564,8 @@ def test_dataset_gate_cli_passes_swappable_paths_to_runner(
             str(tmp_path / "out"),
             "--image-size",
             "512",
+            "--image-id",
+            "84",
             "--json",
         ],
         runner=runner,
@@ -474,6 +581,7 @@ def test_dataset_gate_cli_passes_swappable_paths_to_runner(
     )
     assert observed["output_dir"] == tmp_path / "out"
     assert observed["image_size"] == 512
+    assert observed["image_id"] == 84
     assert json.loads(capsys.readouterr().out)["status"] == "pass"
 
 

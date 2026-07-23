@@ -74,10 +74,17 @@ def build_dataset_config(
     *,
     transformed: bool,
     image_size: int = 640,
+    dataset_index: int | None = None,
 ) -> dict[str, object]:
     """Build a deterministic MMDetection dataset config for GT inspection."""
 
     _validate_image_size(image_size)
+    if dataset_index is not None and (
+        isinstance(dataset_index, bool)
+        or not isinstance(dataset_index, int)
+        or dataset_index < 0
+    ):
+        raise ValueError("dataset index must be a non-negative integer")
     base_pipeline: tuple[dict[str, object], ...] = (
         {"type": "LoadImageFromFile"},
         {
@@ -104,7 +111,7 @@ def build_dataset_config(
         else ()
     )
     pipeline = [*base_pipeline, *transform_pipeline, {"type": "PackDetInputs"}]
-    return {
+    config: dict[str, object] = {
         "type": "CocoDataset",
         "data_root": str(spec.data_root.resolve()),
         "ann_file": spec.ann_file,
@@ -114,6 +121,9 @@ def build_dataset_config(
         "test_mode": False,
         "pipeline": pipeline,
     }
+    if dataset_index is not None:
+        config["indices"] = [dataset_index]
+    return config
 
 
 def build_dataloader_config(dataset: object) -> dict[str, object]:
@@ -130,7 +140,11 @@ def build_dataloader_config(dataset: object) -> dict[str, object]:
     }
 
 
-def inspect_coco_dataset(spec: InstanceDatasetSpec) -> dict[str, object]:
+def inspect_coco_dataset(
+    spec: InstanceDatasetSpec,
+    *,
+    image_id: int | None = None,
+) -> dict[str, object]:
     """Fail fast on structural drift before MMDetection loads the first sample."""
 
     annotation_path = spec.annotation_path
@@ -175,16 +189,23 @@ def inspect_coco_dataset(spec: InstanceDatasetSpec) -> dict[str, object]:
     images_by_id = dict(zip(image_ids, images, strict=True))
     _unique_integer_field(annotations, "id", "annotation")
     instance_counts: Counter[int] = Counter()
+    framework_annotated_image_ids: set[int] = set()
     for annotation in annotations:
-        image_id = _integer(annotation.get("image_id"), "annotation image_id")
+        annotation_image_id = _integer(
+            annotation.get("image_id"),
+            "annotation image_id",
+        )
         category_id = _integer(
             annotation.get("category_id"),
             "annotation category_id",
         )
-        if image_id not in images_by_id:
-            raise ValueError(f"annotation references unknown image_id {image_id}")
+        if annotation_image_id not in images_by_id:
+            raise ValueError(
+                f"annotation references unknown image_id {annotation_image_id}"
+            )
         if category_id not in category_id_set:
             raise ValueError(f"annotation references unknown category_id {category_id}")
+        framework_annotated_image_ids.add(annotation_image_id)
         _validate_bbox(annotation.get("bbox"))
         _positive_number(annotation.get("area"), "annotation area")
         _validate_segmentation(annotation.get("segmentation"))
@@ -192,15 +213,45 @@ def inspect_coco_dataset(spec: InstanceDatasetSpec) -> dict[str, object]:
         if iscrowd not in (0, 1, False, True):
             raise ValueError("annotation iscrowd must be 0 or 1")
         if not bool(iscrowd):
-            instance_counts[image_id] += 1
+            instance_counts[annotation_image_id] += 1
 
-    selected_image = next(
-        (image for image in images if instance_counts[_integer(image["id"], "image id")]),
-        None,
-    )
-    if selected_image is None:
+    annotated_images = [
+        image
+        for image in images
+        if instance_counts[_integer(image["id"], "image id")]
+    ]
+    if not annotated_images:
         raise ValueError("COCO dataset has no non-crowd annotated image")
+    framework_filtered_images = [
+        image
+        for image in images
+        if _integer(image.get("id"), "image id") in framework_annotated_image_ids
+        and min(
+            _positive_integer(image.get("width"), "image width"),
+            _positive_integer(image.get("height"), "image height"),
+        )
+        >= 1
+    ]
+    if image_id is None:
+        selected_image = annotated_images[0]
+    else:
+        requested_image_id = _integer(image_id, "requested image_id")
+        if requested_image_id not in images_by_id:
+            raise ValueError(
+                f"requested image_id {requested_image_id} does not exist"
+            )
+        if not instance_counts[requested_image_id]:
+            raise ValueError(
+                f"requested image_id {requested_image_id} has no non-crowd "
+                "instances to render"
+            )
+        selected_image = images_by_id[requested_image_id]
     selected_image_id = _integer(selected_image.get("id"), "image id")
+    selected_dataset_index = next(
+        index
+        for index, framework_image in enumerate(framework_filtered_images)
+        if _integer(framework_image.get("id"), "image id") == selected_image_id
+    )
     _positive_integer(selected_image.get("width"), "image width")
     _positive_integer(selected_image.get("height"), "image height")
     file_name = _validate_relative_path(
@@ -228,6 +279,7 @@ def inspect_coco_dataset(spec: InstanceDatasetSpec) -> dict[str, object]:
         "image_file_check_scope": "selected_image_only",
         "verified_image_files": 1,
         "selected_image_id": selected_image_id,
+        "selected_dataset_index": selected_dataset_index,
         "selected_image_path": str(selected_image_path),
         "selected_instances": instance_counts[selected_image_id],
     }
