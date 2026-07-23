@@ -1,14 +1,16 @@
 """Merge multiple prepared source datasets into one unified COCO dataset.
 
 Track A2 (multi-source). Combines Kaggle's Crack-removed output
-(Pothole, Manhole) with the RDD Dataset 11 Roboflow export (Pothole,
-Alligator Crack, Patch) into a single COCO JSON on a fixed 4-class
-taxonomy, matching categories across sources by normalized name so
-"pothole" from both sources collapses into one class instead of two.
-Also deduplicates near-identical images across (and within) sources via
-perceptual hashing — the same phash approach the original
-3-Roboflow-dataset pipeline used, reinstated now that this project
-merges sources again.
+(Pothole, Manhole), the RDD Dataset 11 Roboflow export (Pothole,
+Alligator Crack, Patch), and the manually-classified Pothole-Mix export
+(Pothole, Alligator Crack, Longitudinal Crack, Transverse Crack; see
+src/data/pothole_mix_prepare.py) into a single COCO JSON on a fixed
+6-class taxonomy, matching categories across sources by normalized name
+so e.g. "pothole" from all three sources collapses into one class
+instead of three. Also deduplicates near-identical images across (and
+within) sources via perceptual hashing — the same phash approach the
+original 3-Roboflow-dataset pipeline used, reinstated now that this
+project merges sources again.
 
 Usage:
     python -m src.data.merge_sources
@@ -26,12 +28,16 @@ from PIL import Image
 
 # Fixed, deterministic ids so config.yaml's `classes` mapping never
 # depends on which source happens to be scanned first.
-CANONICAL_ORDER = ["Pothole", "Manhole", "Alligator Crack", "Patch"]
+CANONICAL_ORDER = [
+    "Pothole", "Manhole", "Alligator Crack", "Patch",
+    "Longitudinal Crack", "Transverse Crack",
+]
 CANONICAL_NAME_TO_ID = {name: i for i, name in enumerate(CANONICAL_ORDER)}
 
 # Matching key: lowercase, hyphens/underscores collapsed to spaces.
-# Covers Kaggle's "pothole"/"manhole" and RDD's
-# "pothole"/"alligator-crack"/"patch".
+# Covers Kaggle's "pothole"/"manhole", RDD's
+# "pothole"/"alligator-crack"/"patch", and Pothole-Mix's
+# "pothole"/"alligator crack"/"longitudinal crack"/"transverse crack".
 _CANONICAL_BY_KEY = {name.lower().replace("-", " "): name for name in CANONICAL_ORDER}
 
 
@@ -236,5 +242,20 @@ if __name__ == "__main__":
             "images_dir": ann_path.parent,
             "source_name": "rdd",
         })
+
+    pothole_mix_dir = Path(cfg["paths"]["data_pothole_mix_prepared"])
+    pothole_mix_coco = pothole_mix_dir / "annotations" / "instances.json"
+    if pothole_mix_coco.exists():
+        sources.append({
+            "coco_path": pothole_mix_coco,
+            "images_dir": pothole_mix_dir / "images",
+            "source_name": "pothole_mix",
+        })
+    else:
+        print(
+            f"[!] {pothole_mix_coco} not found — skipping Pothole-Mix source. "
+            "Run `python -m src.data.pothole_mix_prepare` first if you want "
+            "it included (see COLAB_SETUP_GUIDE.md)."
+        )
 
     merge_datasets(sources, cfg["paths"]["data_merged"], hamming_threshold=args.threshold)

@@ -1,18 +1,29 @@
 # Track A on Google Colab — setup guide
 
-This replaces the old HPC/Roboflow workflow. Track A now merges **two**
-manually-downloaded sources into one dataset:
+This replaces the old HPC/Roboflow workflow. Track A now merges **three**
+sources into one dataset:
 
 - **Kaggle** "Road Damage" (Rome + Sacrofano), 2,009 images — classes
   Pothole / Crack / Manhole. Crack is dropped (out of scope); Pothole
   and Manhole survive.
 - **RDD Dataset 11** (Roboflow, workspace "YOLO"), 616 images — classes
   Pothole / Alligator Crack / Patch. All three classes are kept.
+- **Pothole-Mix** (CNR, 6 sub-datasets combined) — ships pixel-level
+  semantic masks, not COCO, and its images originally sit in one flat
+  pool with no class label at all. Each image is manually sorted by
+  hand into one of four class folders on Drive first (section 1c),
+  then `src/data/pothole_mix_prepare.py` converts each folder's masks
+  into COCO polygons. Adds two new classes — Longitudinal Crack and
+  Transverse Crack — that neither Kaggle nor RDD have.
 
-The two are merged onto one fixed 4-class taxonomy —
-`Pothole, Manhole, Alligator Crack, Patch` — with `Pothole` from both
-sources collapsed into a single class, not counted twice. Colab does
-all the processing against Google Drive, where both raw datasets live.
+All three are merged onto one fixed **6-class taxonomy** —
+`Pothole, Manhole, Alligator Crack, Patch, Longitudinal Crack,
+Transverse Crack` — with `Pothole` and `Alligator Crack` collapsed
+across whichever sources contribute them, not counted twice. Colab does
+all the processing against Google Drive, where all three raw datasets
+live. Pothole-Mix is optional — if you skip section 1c, everything else
+in this guide still works with just Kaggle + RDD, minus the two crack
+subtypes.
 
 ## 0. One-time Drive cleanup (do this first if you've run this before)
 
@@ -39,7 +50,8 @@ Colab's local disk (`/content/...` outside `/content/drive/`) is wiped
 every time the runtime recycles. Drive is the only thing that persists
 across sessions, so:
 
-- **Both raw datasets** (the things you can't regenerate) live on Drive.
+- **All three raw datasets** (the things you can't regenerate) live on
+  Drive.
 - **The git repo / code** is cloned fresh into `/content/` each session
   — it's cheap to re-clone, no need to keep it on Drive.
 - **Derived data** (merged COCO, splits, dedup review images) is *also*
@@ -56,16 +68,18 @@ RoadDamageCV/
 ├── data/
 │   ├── raw/
 │   │   ├── kaggle_road_damage/   <- Kaggle source (you upload this once)
-│   │   └── rdd_road_damage/      <- RDD Dataset 11 source (you upload this once)
+│   │   ├── rdd_road_damage/      <- RDD Dataset 11 source (you upload this once)
+│   │   └── pothole_mix/          <- Pothole-Mix source, manually sorted (section 1c)
 │   ├── merged/                   <- output of merge_sources.py (Cell 8 pushes this)
 │   └── splits/                   <- output of splitter.py, ready to train against (Cell 8 pushes this)
 └── dedup_review/                 <- side-by-side duplicate-check images, for you to eyeball (Cell 8 pushes this)
 ```
 
-(`data/prepared/kaggle/` — the intermediate Crack-removed-but-not-yet-
-merged Kaggle output — is deliberately *not* pushed to Drive; it's a
-throwaway intermediate step, regenerated locally each session in a
-couple of seconds.)
+(`data/prepared/kaggle/` and `data/prepared/pothole_mix/` — the
+intermediate per-source outputs, already-Crack-removed or
+already-mask-converted but not yet merged — are deliberately *not*
+pushed to Drive; they're throwaway intermediate steps, regenerated
+locally each session in a couple of seconds/minutes.)
 
 ### Folder 1 to create in Google Drive: Kaggle
 
@@ -120,6 +134,201 @@ project's own stratified 70/15/15 splitter afterward.
 If Drive's web upload is slow for many small files, zip each source
 before uploading and unzip it in Colab instead (Cell 3 shows both paths
 for Kaggle; the same pattern applies to RDD).
+
+### Folder 3 to create in Google Drive: Pothole-Mix (optional, manual)
+
+Pothole-Mix is a different shape of problem than the other two sources:
+it ships pixel-level **semantic masks** (one raster mask per image, no
+polygon/JSON annotation anywhere), and its images all sit in one flat
+pool across 6 sub-datasets with no per-class label. There's no
+automated way to know which image shows which damage class, so this
+step is manual — you sort each image by eye into a class folder, once.
+
+**Target layout** — the same shape `src/data/pothole_mix_prepare.py`
+expects, and the shape `CLASS_FOLDER_MAP` in that file maps to the
+taxonomy:
+
+```
+RoadDamageCV/data/raw/pothole_mix/
+├── Aligator crack/
+│   ├── Images/       <- one image per file
+│   └── Masks/        <- same filename stem as its image (extension can differ)
+├── Longitudinal crack/
+│   ├── Images/
+│   └── Masks/
+├── Transverse crack/
+│   ├── Images/
+│   └── Masks/
+└── Potholes/
+    ├── Images/
+    └── Masks/
+```
+
+Steps, done once in a Colab notebook against your Drive (not the repo —
+this is raw-data organization, before anything is cloned or converted):
+
+**3a. Sort images into class folders by hand.** Open the Pothole-Mix
+download, look at each image, and move it into the matching
+`<class>/Images/` folder above. This is the only step that can't be
+scripted — it's the classification itself.
+
+**3b. Match each class's images to their masks.** All of Pothole-Mix's
+masks live in one central `masks/` folder, named to match their image
+(e.g. `004.png` mask for `004.png` image). For each class folder, find
+the matching mask and copy it into that class's `Masks/` subfolder:
+
+```python
+import shutil
+from pathlib import Path
+
+root = Path("/content/drive/MyDrive/Road Damage Detection")
+central_masks_dir = root / "masks"
+class_folders = ["Aligator crack", "Longitudinal crack", "Transverse crack", "Potholes"]
+
+for class_name in class_folders:
+    images_dir = root / class_name / "Images"
+    masks_dir = root / class_name / "Masks"
+    masks_dir.mkdir(parents=True, exist_ok=True)
+
+    matched = 0
+    unmatched = []
+    for image_path in sorted(images_dir.iterdir()):
+        if not image_path.is_file():
+            continue
+        mask_candidates = list(central_masks_dir.glob(image_path.stem + ".*"))
+        if not mask_candidates:
+            unmatched.append(image_path.name)
+            continue
+        shutil.copy(mask_candidates[0], masks_dir / mask_candidates[0].name)
+        matched += 1
+
+    print(class_name + ": matched " + str(matched) + " mask(s)")
+    if unmatched:
+        print("    No mask found for " + str(len(unmatched)) + " image(s): " + str(unmatched[:10]))
+```
+
+**3c. Verify counts, then remove genuinely unmatched images.** Some
+Pothole-Mix images (e.g. from the RGB-D video companion material) never
+had a mask produced for them at all — that's expected, not a matching
+bug. Count images vs. masks per class:
+
+```python
+for class_name in class_folders:
+    n_images = sum(1 for p in (root / class_name / "Images").iterdir() if p.is_file())
+    n_masks = sum(1 for p in (root / class_name / "Masks").iterdir() if p.is_file())
+    status = "OK" if n_images == n_masks else "MISMATCH"
+    print(class_name + ": Images=" + str(n_images) + " Masks=" + str(n_masks) + " (" + status + ")")
+```
+
+If a class shows a mismatch, move that class's images with no matching
+mask out to a holding folder (e.g. `Pothole-Mix/` at the Drive root) so
+they don't get picked up later:
+
+```python
+holding_dir = root / "Pothole-Mix"
+holding_dir.mkdir(parents=True, exist_ok=True)
+
+for class_name in class_folders:
+    images_dir = root / class_name / "Images"
+    masks_dir = root / class_name / "Masks"
+    mask_stems = {p.stem for p in masks_dir.iterdir() if p.is_file()}
+
+    moved = 0
+    for image_path in sorted(images_dir.iterdir()):
+        if image_path.is_file() and image_path.stem not in mask_stems:
+            shutil.move(str(image_path), str(holding_dir / image_path.name))
+            moved += 1
+    if moved:
+        print(class_name + ": moved " + str(moved) + " unmatched image(s) out")
+```
+
+**3d. Visually verify the mask actually segments the right region.**
+Overlay each mask on its image and eyeball a handful per class — this
+catches subtle mask/image misalignment before it reaches training.
+
+```python
+import cv2
+import numpy as np
+from pathlib import Path
+
+overlay_color = (0, 0, 255)  # red, in OpenCV's BGR order
+alpha = 0.5  # overlay transparency
+
+for class_name in class_folders:
+    images_dir = root / class_name / "Images"
+    masks_dir = root / class_name / "Masks"
+    overlay_dir = root / class_name / "Overlay"
+    overlay_dir.mkdir(parents=True, exist_ok=True)
+
+    written = 0
+    skipped = []
+    for image_path in sorted(images_dir.iterdir()):
+        if not image_path.is_file():
+            continue
+        mask_candidates = list(masks_dir.glob(image_path.stem + ".*"))
+        if not mask_candidates:
+            skipped.append(image_path.name)
+            continue
+
+        image = cv2.imread(str(image_path))
+        mask = cv2.imread(str(mask_candidates[0]))
+        if image is None or mask is None:
+            skipped.append(image_path.name)
+            continue
+        if mask.shape[:2] != image.shape[:2]:
+            mask = cv2.resize(mask, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_NEAREST)
+
+        flat = mask.reshape(-1, mask.shape[-1])
+        colours, counts = np.unique(flat, axis=0, return_counts=True)
+        background_colour = colours[np.argmax(counts)]
+        foreground = np.any(mask != background_colour, axis=-1)
+
+        overlay = image.copy()
+        overlay[foreground] = overlay_color
+        blended = cv2.addWeighted(overlay, alpha, image, 1 - alpha, 0)
+        cv2.imwrite(str(overlay_dir / image_path.name), blended)
+        written += 1
+
+    print(class_name + ": wrote " + str(written) + " overlay image(s) to " + str(overlay_dir))
+    if skipped:
+        print("    Skipped " + str(len(skipped)) + " image(s): " + str(skipped[:10]))
+```
+
+```python
+from IPython.display import Image, display
+
+for class_name in class_folders:
+    for path in sorted((root / class_name / "Overlay").glob("*"))[:2]:
+        print(class_name, "-", path.name)
+        display(Image(filename=str(path), width=400))
+```
+
+`Overlay/` is a QA-only folder — it's never read by
+`pothole_mix_prepare.py` (section 2), so it's fine to leave it in place
+or delete it once you're satisfied the masks line up.
+
+If you ever re-sort or rename images after already generating `Overlay/`
+(e.g. to fix filename collisions across classes), delete each class's
+`Overlay/` folder before re-running 3d — otherwise stale overlays from
+the old names/masks can sit alongside the new ones with no way to tell
+which is current:
+
+```python
+import shutil
+
+for class_name in class_folders:
+    overlay_dir = root / class_name / "Overlay"
+    if overlay_dir.exists():
+        shutil.rmtree(overlay_dir)
+        print("Cleared " + str(overlay_dir))
+```
+
+Once `Images/`/`Masks/` counts match and the overlays look right for
+all four classes, upload/sync the whole `Aligator crack/`,
+`Longitudinal crack/`, `Transverse crack/`, and `Potholes/` folders (just
+their `Images/`/`Masks/` subfolders — not `Overlay/`) into
+`RoadDamageCV/data/raw/pothole_mix/` in the layout shown above the
+steps, ready for `src/data/pothole_mix_prepare.py` to read directly.
 
 ## 2. Colab notebook — cells in order
 
@@ -180,7 +389,7 @@ unrelated Colab-preinstalled tools). Only install `requirements-dev.txt`
 instead if you're also going to run the **full** `check_code.sh` suite
 or work on Track B/C/D code in the same session.
 
-### Cell 3 — get both raw datasets from Drive into the repo's working copy
+### Cell 3 — get all raw datasets from Drive into the repo's working copy
 
 ```python
 import shutil
@@ -189,8 +398,11 @@ from pathlib import Path
 repo_raw = Path("/content/Road-Damage-Computer-Vision/data/raw")
 drive_raw = Path("/content/drive/MyDrive/RoadDamageCV/data/raw")
 
-for name in ("kaggle_road_damage", "rdd_road_damage"):
+for name in ("kaggle_road_damage", "rdd_road_damage", "pothole_mix"):
     src, dst = drive_raw / name, repo_raw / name
+    if not src.exists():
+        print("Skipping " + name + " (not found on Drive)")
+        continue
     if dst.exists():
         shutil.rmtree(dst)
     # Copying (not symlinking) onto local disk makes the thousands of
@@ -201,9 +413,12 @@ for name in ("kaggle_road_damage", "rdd_road_damage"):
     print(f"Copied {name}: {n} images")
 ```
 
-If you uploaded a zip instead of a folder for either source, unzip it
-into the matching `repo_raw / name` path instead of the copytree call
-for that one, e.g.:
+`pothole_mix` is optional — if you didn't do section 1c, it just prints
+"Skipping" and the pipeline runs on Kaggle + RDD only.
+
+If you uploaded a zip instead of a folder for any source, unzip it into
+the matching `repo_raw / name` path instead of the copytree call for
+that one, e.g.:
 
 ```python
 !cp /content/drive/MyDrive/RoadDamageCV/data/raw/rdd_road_damage.zip /content/
@@ -217,15 +432,18 @@ for that one, e.g.:
 ```
 
 Runs, in order: `kaggle_prepare` (Crack removed, segmentation attached),
-`merge_sources` (Kaggle + RDD combined onto the 4-class taxonomy,
-cross-source dedup at Hamming distance ≤5), a dedup review-image dump,
-`splitter` (stratified 70/15/15), then `coco_to_yolo` — this last step
-writes a `labels/` folder of real **polygon** (not bbox) YOLO-seg labels
-next to each split's existing `images/`, plus `data/splits/dataset.yaml`,
-so Track B's YOLOv11-seg has a ready-to-train real-data conversion
-instead of only the stub-data one. Expect a status report at each stage,
-ending with per-class counts for `Pothole, Manhole, Alligator Crack,
-Patch` in the 70/15/15 split.
+`pothole_mix_prepare` (if `data/raw/pothole_mix/` exists — converts each
+class folder's masks into COCO polygons via contour-finding), then
+`merge_sources` (all present sources combined onto the 6-class
+taxonomy, cross-source dedup at Hamming distance ≤5), a dedup
+review-image dump, `splitter` (stratified 70/15/15), then `coco_to_yolo`
+— this last step writes a `labels/` folder of real **polygon** (not
+bbox) YOLO-seg labels next to each split's existing `images/`, plus
+`data/splits/dataset.yaml`, so Track B's YOLOv11-seg has a ready-to-train
+real-data conversion instead of only the stub-data one. Expect a status
+report at each stage, ending with per-class counts for `Pothole,
+Manhole, Alligator Crack, Patch, Longitudinal Crack, Transverse Crack`
+in the 70/15/15 split.
 
 ### Cell 5 — sanity-check the code (optional but recommended once)
 
@@ -292,20 +510,21 @@ print("Synced data/merged, data/splits, and dedup_review to Drive.")
 ```
 
 Only `merged/`, `splits/`, and `dedup_review/` are pushed —
-`raw/{kaggle_road_damage,rdd_road_damage}/` already live on Drive (you
-uploaded them once in section 1) and don't change, so there's no need
-to re-upload those images every time. `dedup_review/` lands at
-`RoadDamageCV/dedup_review/` (not nested under `data/`, since it's a
-QA artifact, not training data) so you can open it directly in the
-Drive web UI to verify the duplicate-removal decisions without needing
-Colab at all.
+`raw/{kaggle_road_damage,rdd_road_damage,pothole_mix}/` already live on
+Drive (you uploaded/organized them once in section 1) and don't change,
+so there's no need to re-upload those images every time. `dedup_review/`
+lands at `RoadDamageCV/dedup_review/` (not nested under `data/`, since
+it's a QA artifact, not training data) so you can open it directly in
+the Drive web UI to verify the duplicate-removal decisions without
+needing Colab at all.
 
 ## 3. Teammates: mount your Drive, copy the processed data, train
 
-This is the actual handoff — a teammate never needs to touch Kaggle or
-Roboflow, or run `kaggle_prepare`/`merge_sources`/`splitter` at all.
-They need read access to your Drive folder (share `RoadDamageCV/` with
-them, or have them copy it into their own Drive), then in their own
+This is the actual handoff — a teammate never needs to touch Kaggle,
+Roboflow, or the Pothole-Mix sorting, or run
+`kaggle_prepare`/`pothole_mix_prepare`/`merge_sources`/`splitter` at
+all. They need read access to your Drive folder (share `RoadDamageCV/`
+with them, or have them copy it into their own Drive), then in their own
 Colab notebook:
 
 ```python
@@ -342,36 +561,58 @@ session (a few seconds for this dataset's size) avoids that entirely.
 
 After that, `config.yaml -> paths.data_splits` (`data/splits`, relative
 to the repo root) already points at the right place, and `classes` is
-already the 4-class taxonomy — whatever training script they run
+already the 6-class taxonomy — whatever training script they run
 (Track B's YOLOv11, Track C's Mask R-CNN) just works, with no dataset
 setup of their own.
 
 Because the pipeline is deterministic (seed 42), if a teammate ever
 *does* want to regenerate it themselves instead of copying your
 processed copy, they'd get byte-identical `merged`/`splits` from the
-same raw inputs — but that's a fallback, not the intended workflow.
+same raw inputs (including a byte-identical Pothole-Mix conversion, as
+long as they copy your already-sorted `data/raw/pothole_mix/` rather
+than re-sorting images themselves) — but that's a fallback, not the
+intended workflow.
 
-## 4. What changed from the single-Kaggle-source workflow
+### Teammates on HPC instead of Colab
 
-- `src/data/merge_sources.py` is new — combines Kaggle's Crack-removed
-  output with RDD Dataset 11's raw export onto one fixed 4-class
-  taxonomy (`Pothole, Manhole, Alligator Crack, Patch`), matching
-  categories across sources by normalized name (so `"pothole"` from
-  both sources collapses into one class, not two) and deduplicating
-  near-identical images across sources via perceptual hashing — the
-  same phash approach the original 3-Roboflow-dataset pipeline used.
-- `scripts/inspect_duplicates.py` is back (was removed during the
-  single-source pivot, since there was nothing to merge then) — same
-  side-by-side review-image tool as before, now reading
-  `data/merged/dedup_log.csv`.
-- `config.yaml`: `classes` is now the 4-class taxonomy (was
-  `{0: Pothole, 1: Manhole}`). `paths.data_filtered` is renamed
-  `paths.data_kaggle_prepared` (`data/prepared/kaggle` — Kaggle's own
-  Crack-removal output, an intermediate stage now, not the final one).
-  New `paths.data_merged` (`data/merged`) is the final pre-split output,
-  matching what `splitter.py` reads.
+Some teammates train on the university HPC, not Colab, and can't mount
+Google Drive interactively (`drive.mount()` needs a live browser OAuth
+popup, which a headless HPC job can't provide). For them, share a
+**public Drive folder link** to `RoadDamageCV/data/splits/` (Drive UI:
+right-click the folder -> Share -> "Anyone with the link"), then on the
+HPC:
+
+```bash
+bash scripts/hpc_fetch_dataset.sh "<your Drive folder share link>"
+```
+
+This uses `gdown --folder` to download `data/splits/` fresh each run (no
+OAuth needed for a public link) — see `scripts/hpc_fetch_dataset.sh` for
+details. It always wholesale-replaces the local `data/splits/`, so
+there's nothing to merge or reconcile manually.
+
+## 4. What changed from the two-source (Kaggle + RDD) workflow
+
+- `src/data/pothole_mix_prepare.py` is new — converts each manually
+  sorted Pothole-Mix class folder's `Images/`+`Masks/` pair into COCO
+  polygon annotations (one polygon per disconnected foreground blob in
+  the mask, via `cv2.findContours`) under that folder's class name.
+  Skipped entirely by `scripts/prepare_dataset.sh` if
+  `data/raw/pothole_mix/` doesn't exist, so it's an optional third
+  source, not a hard requirement.
+- `src/data/merge_sources.py`'s taxonomy grew from 4 to 6 classes —
+  `Longitudinal Crack` and `Transverse Crack` are new, contributed only
+  by Pothole-Mix. Category-name matching (`normalise_category_name`)
+  works the same way as before, just against a longer canonical list.
+- `config.yaml`: `classes` is now the 6-class taxonomy (was
+  `{0: Pothole, 1: Manhole, 2: Alligator Crack, 3: Patch}`). New
+  `paths.data_pothole_mix_prepared` (`data/prepared/pothole_mix`) is
+  `pothole_mix_prepare.py`'s intermediate output, mirroring
+  `paths.data_kaggle_prepared`.
 - `scripts/prepare_dataset.sh` now runs `kaggle_prepare` ->
-  `merge_sources` -> dedup review -> `splitter`, instead of
-  `kaggle_prepare` -> `splitter` directly.
-- `requirements-track-a.txt` and `requirements.txt` both gained back
-  `imagehash` (needed for the cross-source dedup step).
+  (`pothole_mix_prepare` if present) -> `merge_sources` -> dedup review
+  -> `splitter` -> `coco_to_yolo`.
+- Section 1c above (manual class-sorting + mask-matching + overlay
+  verification, all done in ad-hoc Drive/Colab cells before anything
+  touches the repo) is new — Pothole-Mix has no per-image class label
+  to begin with, unlike Kaggle/RDD which are pre-labeled.

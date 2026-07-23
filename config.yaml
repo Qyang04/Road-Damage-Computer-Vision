@@ -1,6 +1,7 @@
 paths:
   data_raw: data/raw
   data_kaggle_prepared: data/prepared/kaggle
+  data_pothole_mix_prepared: data/prepared/pothole_mix
   data_merged: data/merged
   data_splits: data/splits
   data_stub: data/stub
@@ -25,6 +26,16 @@ dataset:
   #    Patch) are kept — no class dropped from this source.
   source_name_rdd: rdd_dataset_11_v2
   expected_raw_images_rdd: 616
+  # 3. Pothole-Mix (CNR, 6 sub-datasets combined), manually sorted by
+  #    class into per-class folders on Drive (Aligator crack,
+  #    Longitudinal crack, Transverse crack, Potholes), each with its
+  #    own Images/ + Masks/ subfolders (pixel-level semantic masks, not
+  #    COCO). src/data/pothole_mix_prepare.py converts each class's
+  #    masks into COCO polygons (one contour per foreground blob) before
+  #    merge_sources.py picks it up as a third source. Adds two new
+  #    classes not present in Kaggle/RDD: Longitudinal Crack and
+  #    Transverse Crack.
+  source_name_pothole_mix: pothole_mix_manually_classified
   train_ratio: 0.70
   val_ratio: 0.15
   test_ratio: 0.15
@@ -35,6 +46,8 @@ classes:
   1: Manhole
   2: Alligator Crack
   3: Patch
+  4: Longitudinal Crack
+  5: Transverse Crack
 
 preprocessing:
   input_size: 640

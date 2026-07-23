@@ -120,9 +120,11 @@ def test_merge_datasets_unifies_pothole_and_keeps_source_specific_classes(
     ]
     merged = merge_datasets(sources, out_dir, hamming_threshold=5)
 
-    # Fixed 4-class taxonomy always present, in canonical order.
+    # Fixed 6-class taxonomy always present, in canonical order, even
+    # though this test's two sources only ever populate 4 of them.
     assert {c["id"]: c["name"] for c in merged["categories"]} == {
         0: "Pothole", 1: "Manhole", 2: "Alligator Crack", 3: "Patch",
+        4: "Longitudinal Crack", 5: "Transverse Crack",
     }
 
     # 5 unique images total (no duplicates among these distinct ones).
