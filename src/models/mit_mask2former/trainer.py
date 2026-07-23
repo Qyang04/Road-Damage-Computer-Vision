@@ -1,4 +1,4 @@
-"""Bounded CP1 overfit configuration and runner entry points."""
+"""Bounded and full MiT-B0 Mask2Former training entry points."""
 
 from __future__ import annotations
 
@@ -91,12 +91,94 @@ def execute_overfit_run(
     if resume_checkpoint is not None:
         config["load_from"] = str(resume_checkpoint)
 
+    return _execute_prepared_run(
+        config,
+        evidence,
+        work_path=work_path,
+        mode=mode,
+        resume_checkpoint=resume_checkpoint,
+        device=device,
+        runtime=resolved_runtime,
+        git_commit_getter=git_commit_getter,
+    )
+
+
+def execute_full_run(
+    project_config: Mapping[str, Any],
+    train_spec: InstanceDatasetSpec,
+    *,
+    validation_spec: InstanceDatasetSpec,
+    pretrained_checkpoint: str | Path,
+    work_dir: str | Path,
+    resume: bool = False,
+    device: int = 0,
+    runtime: TrainingRuntime | None = None,
+    checkpoint_verifier: CheckpointVerifier = verify_mit_b0_checkpoint_file,
+    git_commit_getter: Callable[[], str] | None = None,
+) -> dict[str, object]:
+    """Run the fixed 50-epoch full-dataset engineering baseline."""
+
+    from .full_training import build_full_training_config
+
+    if isinstance(device, bool) or device != 0:
+        raise ValueError("the initial single-L4 training device must be 0")
+    work_path = Path(work_dir).expanduser().resolve()
+    if not resume and any(work_path.glob("*.pth")):
+        raise FileExistsError(
+            f"work directory already contains checkpoints; use --resume or a new "
+            f"directory: {work_path}"
+        )
+    resume_checkpoint = _latest_checkpoint(work_path) if resume else None
+    resolved_runtime = runtime or _load_runtime()
+    official_config = resolved_runtime.load_config(OFFICIAL_MASK2FORMER_CONFIG)
+    config, evidence = build_full_training_config(
+        official_config,
+        project_config,
+        train_spec,
+        validation_spec=validation_spec,
+        pretrained_checkpoint=pretrained_checkpoint,
+        work_dir=work_path,
+        resume=resume,
+        checkpoint_verifier=checkpoint_verifier,
+    )
+    if resume_checkpoint is not None:
+        config["load_from"] = str(resume_checkpoint)
+    if evidence["train_query_capacity_exceeded"]:
+        train_dataset = _mapping(evidence["train_dataset"], "train_dataset")
+        print(
+            "[WARNING] Training max instances/image "
+            f"({train_dataset['max_instances_per_image']}) exceeds the "
+            f"Mask2Former query capacity ({evidence['query_capacity']}). "
+            "The run remains engineering-only.",
+            file=sys.stderr,
+        )
+    return _execute_prepared_run(
+        config,
+        evidence,
+        work_path=work_path,
+        mode="real",
+        resume_checkpoint=resume_checkpoint,
+        device=device,
+        runtime=resolved_runtime,
+        git_commit_getter=git_commit_getter,
+    )
+
+
+def _execute_prepared_run(
+    config: Any,
+    evidence: Mapping[str, object],
+    *,
+    work_path: Path,
+    mode: str,
+    resume_checkpoint: Path | None,
+    device: int,
+    runtime: TrainingRuntime,
+    git_commit_getter: Callable[[], str] | None,
+) -> dict[str, object]:
     work_path.mkdir(parents=True, exist_ok=True)
     config_path = work_path / "resolved_config.py"
     _dump_config(config, config_path)
-    config_sha256 = _sha256_file(config_path)
     run_manifest_path = work_path / "run_manifest.json"
-    now = _utc_now()
     run_manifest: dict[str, object] = {
         **evidence,
         "status": "build_only" if mode == "build" else "started",
@@ -107,42 +189,40 @@ def execute_overfit_run(
         "python_executable": sys.executable,
         "work_dir": str(work_path),
         "config_path": str(config_path),
-        "config_sha256": config_sha256,
+        "config_sha256": _sha256_file(config_path),
         "run_manifest": str(run_manifest_path),
-        "started_at_utc": now,
+        "started_at_utc": _utc_now(),
         "resumed_from": str(resume_checkpoint) if resume_checkpoint else None,
     }
     _write_json(run_manifest_path, run_manifest)
-    report = {
-        **run_manifest,
-        "status": "pass",
-        "runner_started": False,
-    }
+    report = {**run_manifest, "status": "pass", "runner_started": False}
     if mode == "build":
         return report
-
     try:
-        runner = resolved_runtime.build_runner(config)
+        runner = runtime.build_runner(config)
         runner.train()
         latest_checkpoint = _latest_checkpoint(work_path)
     except Exception as exc:
-        failed_manifest = {
-            **run_manifest,
-            "status": "failed",
-            "failed_at_utc": _utc_now(),
-            "failure_type": type(exc).__name__,
-            "failure_reason": str(exc),
-        }
-        _write_json(run_manifest_path, failed_manifest)
+        _write_json(
+            run_manifest_path,
+            {
+                **run_manifest,
+                "status": "failed",
+                "failed_at_utc": _utc_now(),
+                "failure_type": type(exc).__name__,
+                "failure_reason": str(exc),
+            },
+        )
         raise
-
-    finished_manifest = {
-        **run_manifest,
-        "status": "finished",
-        "finished_at_utc": _utc_now(),
-        "latest_checkpoint": str(latest_checkpoint),
-    }
-    _write_json(run_manifest_path, finished_manifest)
+    _write_json(
+        run_manifest_path,
+        {
+            **run_manifest,
+            "status": "finished",
+            "finished_at_utc": _utc_now(),
+            "latest_checkpoint": str(latest_checkpoint),
+        },
+    )
     return {
         **report,
         "runner_started": True,
@@ -246,27 +326,7 @@ def build_overfit_training_config(
     config["val_evaluator"] = evaluator
     config["test_evaluator"] = copy.deepcopy(evaluator)
 
-    embedding_parameters = {"lr_mult": 1.0, "decay_mult": 0.0}
-    config["optim_wrapper"] = {
-        "type": "OptimWrapper",
-        "optimizer": {
-            "type": "AdamW",
-            "lr": settings["learning_rate"],
-            "weight_decay": settings["weight_decay"],
-            "eps": 1e-8,
-            "betas": (0.9, 0.999),
-        },
-        "paramwise_cfg": {
-            "custom_keys": {
-                "backbone": {"lr_mult": 0.1, "decay_mult": 1.0},
-                "query_embed": copy.deepcopy(embedding_parameters),
-                "query_feat": copy.deepcopy(embedding_parameters),
-                "level_embed": copy.deepcopy(embedding_parameters),
-            },
-            "norm_decay_mult": 0.0,
-        },
-        "clip_grad": {"max_norm": 0.01, "norm_type": 2},
-    }
+    config["optim_wrapper"] = _optimizer_config(settings)
     config["param_scheduler"] = []
     config["train_cfg"] = {
         "type": "IterBasedTrainLoop",
@@ -338,6 +398,30 @@ def build_overfit_training_config(
         "topology_loss_enabled": architecture["topology_loss_enabled"],
         "classes": list(class_names),
         "num_things_classes": len(class_names),
+    }
+
+
+def _optimizer_config(settings: Mapping[str, Any]) -> dict[str, object]:
+    embedding_parameters = {"lr_mult": 1.0, "decay_mult": 0.0}
+    return {
+        "type": "OptimWrapper",
+        "optimizer": {
+            "type": "AdamW",
+            "lr": settings["learning_rate"],
+            "weight_decay": settings["weight_decay"],
+            "eps": 1e-8,
+            "betas": (0.9, 0.999),
+        },
+        "paramwise_cfg": {
+            "custom_keys": {
+                "backbone": {"lr_mult": 0.1, "decay_mult": 1.0},
+                "query_embed": copy.deepcopy(embedding_parameters),
+                "query_feat": copy.deepcopy(embedding_parameters),
+                "level_embed": copy.deepcopy(embedding_parameters),
+            },
+            "norm_decay_mult": 0.0,
+        },
+        "clip_grad": {"max_norm": 0.01, "norm_type": 2},
     }
 
 
@@ -498,7 +582,7 @@ def _latest_checkpoint(work_dir: Path) -> Path:
                 if candidate.is_file():
                     return candidate
     checkpoints = sorted(
-        work_dir.glob("iter_*.pth"),
+        [*work_dir.glob("iter_*.pth"), *work_dir.glob("epoch_*.pth")],
         key=lambda path: _checkpoint_iteration(path),
     )
     if not checkpoints:
