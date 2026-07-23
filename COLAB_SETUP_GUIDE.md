@@ -507,16 +507,33 @@ for rel_src, rel_dst in [
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(local_root / rel_src, dest)
 print("Synced data/merged, data/splits, and dedup_review to Drive.")
+
+# Also zip data/splits into one file — HPC teammates download this
+# zip (see section 3's "Teammates on HPC" below), not the raw folder.
+# gdown's --folder mode throttles/fails partway through on folders with
+# many small files (Google Drive's per-file download quota applies
+# across the whole folder-download session); a single zip has none of
+# that problem. Zip the *contents* of data/splits (not the folder
+# itself), so unzipping on the other end drops train/val/test straight
+# into data/splits/ with no extra nesting.
+zip_path = drive_root / "data" / "splits.zip"
+zip_path.unlink(missing_ok=True)
+shutil.make_archive(str(zip_path.with_suffix("")), "zip", root_dir=local_root / "data" / "splits")
+print(f"Zipped data/splits -> {zip_path}")
 ```
 
-Only `merged/`, `splits/`, and `dedup_review/` are pushed —
-`raw/{kaggle_road_damage,rdd_road_damage,pothole_mix}/` already live on
-Drive (you uploaded/organized them once in section 1) and don't change,
-so there's no need to re-upload those images every time. `dedup_review/`
-lands at `RoadDamageCV/dedup_review/` (not nested under `data/`, since
-it's a QA artifact, not training data) so you can open it directly in
-the Drive web UI to verify the duplicate-removal decisions without
-needing Colab at all.
+Only `merged/`, `splits/`, `splits.zip`, and `dedup_review/` are pushed
+— `raw/{kaggle_road_damage,rdd_road_damage,pothole_mix}/` already live
+on Drive (you uploaded/organized them once in section 1) and don't
+change, so there's no need to re-upload those images every time.
+`dedup_review/` lands at `RoadDamageCV/dedup_review/` (not nested under
+`data/`, since it's a QA artifact, not training data) so you can open it
+directly in the Drive web UI to verify the duplicate-removal decisions
+without needing Colab at all.
+
+After this cell, right-click `RoadDamageCV/data/splits.zip` in the
+Drive UI -> Share -> "Anyone with the link" -> Viewer, once. HPC
+teammates use that same link every time you re-sync (section 3).
 
 ## 3. Teammates: mount your Drive, copy the processed data, train
 
@@ -577,19 +594,28 @@ intended workflow.
 
 Some teammates train on the university HPC, not Colab, and can't mount
 Google Drive interactively (`drive.mount()` needs a live browser OAuth
-popup, which a headless HPC job can't provide). For them, share a
-**public Drive folder link** to `RoadDamageCV/data/splits/` (Drive UI:
-right-click the folder -> Share -> "Anyone with the link"), then on the
-HPC:
+popup, which a headless HPC job can't provide). For them, share the
+**public Drive link to `RoadDamageCV/data/splits.zip`** (the zip Cell 8
+produces — Drive UI: right-click `splits.zip` -> Share -> "Anyone with
+the link"), not a raw folder link, then on the HPC:
 
 ```bash
-bash scripts/hpc_fetch_dataset.sh "<your Drive folder share link>"
+bash scripts/hpc_fetch_dataset.sh "<your Drive splits.zip share link>"
 ```
 
-This uses `gdown --folder` to download `data/splits/` fresh each run (no
-OAuth needed for a public link) — see `scripts/hpc_fetch_dataset.sh` for
-details. It always wholesale-replaces the local `data/splits/`, so
-there's nothing to merge or reconcile manually.
+This downloads `splits.zip` as one file via `gdown` and unzips it into
+`data/splits/` (no OAuth needed for a public link) — see
+`scripts/hpc_fetch_dataset.sh` for details. It always wholesale-replaces
+the local `data/splits/`, so there's nothing to merge or reconcile
+manually.
+
+**Why a zip, not a folder link:** `gdown --folder` downloads a folder's
+files one at a time, and Google Drive applies its per-file download
+quota across that whole session — with `data/splits/` containing
+thousands of small image files, teammates were hitting throttling
+partway through, leaving an incomplete download with no clear signal
+of what was missing. A single zip is one file, one download, no
+per-file quota to trip.
 
 ## 4. What changed from the two-source (Kaggle + RDD) workflow
 
