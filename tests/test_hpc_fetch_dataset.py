@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -156,23 +158,30 @@ def test_valid_nested_drive_folder_replaces_active_dataset(tmp_path: Path) -> No
     assert not list(target.parent.glob(".splits-backup-*"))
 
 
-def test_gdown_command_uses_current_folder_cli(monkeypatch, tmp_path: Path) -> None:
+def test_gdown_command_downloads_single_zip_not_a_folder(monkeypatch, tmp_path: Path) -> None:
     observed: dict[str, object] = {}
 
     def run(command: list[str], *, check: bool) -> None:
         observed.update(command=command, check=check)
+        # Simulate gdown having written the zip so unpack_archive succeeds.
+        archive_path = Path(command[-1])
+        shutil.make_archive(str(archive_path.with_suffix("")), "zip", tmp_path)
+        os.replace(archive_path.with_suffix(".zip"), archive_path)
 
     monkeypatch.setattr(fetch_module.subprocess, "run", run)
 
-    fetch_module._run_gdown("https://drive.google.com/folder", tmp_path)
+    fetch_module._run_gdown("https://drive.google.com/file/d/fixture/view", tmp_path)
 
     command = observed["command"]
     assert isinstance(command, list)
-    assert command[1:4] == ["-m", "gdown", "--folder"]
-    assert "--remaining-ok" not in command
+    assert command[1:4] == ["-m", "gdown", "--fuzzy"]
+    assert "--folder" not in command
     assert "--continue" in command
-    assert command[-2:] == ["-O", str(tmp_path)]
+    assert command[-2] == "-O"
+    assert command[-1] == str(tmp_path / "_download.zip")
     assert observed["check"] is True
+    # The zip itself is unpacked and then removed, not left alongside the extracted files.
+    assert not (tmp_path / "_download.zip").exists()
 
 
 def test_cli_returns_failure_without_claiming_success(monkeypatch, capsys) -> None:

@@ -177,25 +177,37 @@ def _find_dataset_root(staging: Path) -> Path:
     matches = [candidate for candidate in candidates if looks_valid(candidate)]
     if len(matches) != 1:
         raise ValueError(
-            "Downloaded folder must contain exactly one train/val/test dataset root"
+            "Downloaded archive must contain exactly one train/val/test dataset root"
         )
     return matches[0]
 
 
 def _run_gdown(url: str, staging: Path) -> None:
+    """Download one shared zip file and unpack it into ``staging``.
+
+    Deliberately not ``gdown --folder``: Google Drive applies its
+    per-file download quota across an entire folder-download session, so
+    a folder with thousands of small dataset images reliably throttles
+    partway through. A single zip file has no such per-file quota to
+    trip, and ``--continue`` still lets an interrupted single-file
+    download resume rather than restart from zero.
+    """
+    archive_path = staging / "_download.zip"
     subprocess.run(
         [
             sys.executable,
             "-m",
             "gdown",
-            "--folder",
+            "--fuzzy",
             "--continue",
             url,
             "-O",
-            str(staging),
+            str(archive_path),
         ],
         check=True,
     )
+    shutil.unpack_archive(str(archive_path), str(staging))
+    archive_path.unlink()
 
 
 def _staging_path(url: str, target: Path) -> Path:
@@ -231,7 +243,7 @@ def fetch_dataset(
     """Download to staging, validate, and replace the target only after success."""
 
     if not url.strip():
-        raise ValueError("Google Drive folder URL or ID must not be empty")
+        raise ValueError("Google Drive zip file URL or ID must not be empty")
     target_path = Path(target).resolve()
     target_path.parent.mkdir(parents=True, exist_ok=True)
     staging = _staging_path(url, target_path).resolve()
@@ -257,7 +269,7 @@ def fetch_dataset(
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("url", help="Public Google Drive folder URL or folder ID")
+    parser.add_argument("url", help="Public Google Drive file URL or ID (a shared splits.zip)")
     parser.add_argument("--target", type=Path, default=Path("data/splits"))
     parser.add_argument("--config", type=Path, default=Path("config.yaml"))
     return parser.parse_args(argv)
