@@ -44,6 +44,7 @@ def main(
             spec,
             output_dir=args.output_dir,
             image_size=args.image_size,
+            image_id=args.image_id,
         )
     except Exception as exc:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -83,6 +84,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=Path("outputs/mit_mask2former_dataset_review"),
     )
     parser.add_argument("--image-size", type=int, default=640)
+    parser.add_argument(
+        "--image-id",
+        type=int,
+        default=None,
+        help="Optional COCO image ID to render instead of the first annotated image.",
+    )
     parser.add_argument("--json", action="store_true")
     return parser.parse_args(argv)
 
