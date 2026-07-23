@@ -102,15 +102,26 @@ mit_mask2former:
   # Provisional Stage A rendering threshold; select/freeze it on validation later.
   score_threshold: 0.05
   device: 0
-  # Bounded CP1 overfit settings. These are engineering-only, not final-training
-  # hyperparameters. AMP stays off until the optimizer-step smoke passes.
+  # Shared locked baseline settings. AMP stays off for the first full run.
   batch_size: 1
   workers: 2
   learning_rate: 0.00001
   weight_decay: 0.05
+  # Bounded overfit diagnostic.
   overfit_max_iters: 1000
   overfit_val_interval: 100
   checkpoint_interval: 100
+  # User-authorized untuned full engineering baseline. The bounded overfit
+  # diagnostic reached mask AP50 0.223, below the planned 0.80 gate, so this
+  # run must not be presented as the final scientific result.
+  full_epochs: 50
+  full_val_interval: 1
+  full_checkpoint_interval: 5
+  full_training_engineering_only: true
+  overfit_gate_passed: false
+  overfit_best_mask_ap50: 0.223
+  overfit_required_mask_ap50: 0.80
+  overfit_gate_override_reason: User-authorized untuned engineering baseline after the bounded overfit gate underperformed.
   seed: 42
   # PyTorch 2.1 lacks deterministic CUDA implementations used by Mask2Former.
   # Keep the run seeded and auditable without strict kernel enforcement.

@@ -1,4 +1,4 @@
-"""Tests for the bounded MiT-B0 Mask2Former overfit training configuration."""
+"""Tests for bounded and full MiT-B0 Mask2Former training configurations."""
 
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ import yaml
 
 from src.models.mit_mask2former.contracts import ROAD_DAMAGE_CLASSES
 from src.models.mit_mask2former.dataset import InstanceDatasetSpec
+from src.models.mit_mask2former.full_training import build_full_training_config
 from src.models.mit_mask2former.trainer import (
     TrainingRuntime,
     build_overfit_training_config,
+    execute_full_run,
     execute_overfit_run,
 )
 
@@ -114,6 +116,17 @@ def _project_config() -> dict[str, Any]:
             "overfit_max_iters": 1000,
             "overfit_val_interval": 100,
             "checkpoint_interval": 100,
+            "full_epochs": 50,
+            "full_val_interval": 1,
+            "full_checkpoint_interval": 5,
+            "full_training_engineering_only": True,
+            "overfit_gate_passed": False,
+            "overfit_best_mask_ap50": 0.223,
+            "overfit_required_mask_ap50": 0.8,
+            "overfit_gate_override_reason": (
+                "User-authorized untuned engineering baseline after the bounded "
+                "overfit gate underperformed."
+            ),
             "seed": 42,
             "strict_determinism": False,
             "amp": False,
@@ -182,6 +195,62 @@ def _write_subset(root: Path) -> tuple[InstanceDatasetSpec, Path]:
     )
 
 
+def _write_full_splits(
+    root: Path,
+) -> tuple[InstanceDatasetSpec, InstanceDatasetSpec]:
+    categories = [
+        {"id": index, "name": name}
+        for index, name in enumerate(ROAD_DAMAGE_CLASSES)
+    ]
+    specs = []
+    for split in ("train", "val"):
+        image_dir = root / split / "images"
+        image_dir.mkdir(parents=True)
+        images = []
+        annotations = []
+        for image_id in range(1, 4):
+            file_name = f"{split}_{image_id:06d}.jpg"
+            (image_dir / file_name).write_bytes(b"image")
+            images.append(
+                {
+                    "id": image_id,
+                    "file_name": file_name,
+                    "width": 640,
+                    "height": 640,
+                }
+            )
+            annotations.append(
+                {
+                    "id": 1000 + image_id,
+                    "image_id": image_id,
+                    "category_id": (image_id - 1) % len(ROAD_DAMAGE_CLASSES),
+                    "bbox": [10, 10, 40, 40],
+                    "area": 1600,
+                    "iscrowd": 0,
+                    "segmentation": [[10, 10, 50, 10, 50, 50, 10, 50]],
+                }
+            )
+        (root / split / "annotations.json").write_text(
+            json.dumps(
+                {
+                    "images": images,
+                    "annotations": annotations,
+                    "categories": categories,
+                }
+            ),
+            encoding="utf-8",
+        )
+        specs.append(
+            InstanceDatasetSpec(
+                name=f"stage-b-six-class-{split}",
+                data_root=root,
+                ann_file=f"{split}/annotations.json",
+                image_prefix=f"{split}/images",
+            )
+        )
+    return cast(tuple[InstanceDatasetSpec, InstanceDatasetSpec], tuple(specs))
+
+
 def _checkpoint_verifier(path: Path) -> dict[str, object]:
     return {
         "path": str(path.resolve()),
@@ -203,6 +272,17 @@ def test_project_config_freezes_bounded_overfit_settings() -> None:
         "overfit_max_iters": 1000,
         "overfit_val_interval": 100,
         "checkpoint_interval": 100,
+        "full_epochs": 50,
+        "full_val_interval": 1,
+        "full_checkpoint_interval": 5,
+        "full_training_engineering_only": True,
+        "overfit_gate_passed": False,
+        "overfit_best_mask_ap50": 0.223,
+        "overfit_required_mask_ap50": 0.8,
+        "overfit_gate_override_reason": (
+            "User-authorized untuned engineering baseline after the bounded "
+            "overfit gate underperformed."
+        ),
         "seed": 42,
         "strict_determinism": False,
         "amp": False,
@@ -323,6 +403,104 @@ def test_build_overfit_config_locks_plain_fp32_training(tmp_path: Path) -> None:
     assert evidence["known_limitation"] == (
         "CP1 masks are engineering-only box-like targets."
     )
+
+
+def test_build_full_config_locks_50_epoch_engineering_baseline(
+    tmp_path: Path,
+) -> None:
+    train_spec, val_spec = _write_full_splits(tmp_path / "dataset")
+    checkpoint = tmp_path / "mit_b0.pth"
+    checkpoint.write_bytes(b"pretrained")
+    work_dir = tmp_path / "full-run"
+
+    config, evidence = build_full_training_config(
+        _official_config(tmp_path),
+        _project_config(),
+        train_spec,
+        validation_spec=val_spec,
+        pretrained_checkpoint=checkpoint,
+        work_dir=work_dir,
+        checkpoint_verifier=_checkpoint_verifier,
+    )
+
+    model = cast(dict[str, Any], config["model"])
+    assert model["backbone"]["type"] == "MiTB0Backbone"
+    assert "topology_head" not in model
+    assert config["train_cfg"] == {
+        "type": "EpochBasedTrainLoop",
+        "max_epochs": 50,
+        "val_interval": 1,
+    }
+    assert config["val_cfg"] == {"type": "ValLoop"}
+    assert config["test_cfg"] is None
+    assert config["param_scheduler"] == []
+    assert config["optim_wrapper"]["optimizer"] == {
+        "type": "AdamW",
+        "lr": 0.00001,
+        "weight_decay": 0.05,
+        "eps": 1e-8,
+        "betas": (0.9, 0.999),
+    }
+    assert config["optim_wrapper"]["paramwise_cfg"]["custom_keys"]["backbone"] == {
+        "lr_mult": 0.1,
+        "decay_mult": 1.0,
+    }
+    assert config["default_hooks"]["checkpoint"] == {
+        "type": "CheckpointHook",
+        "by_epoch": True,
+        "interval": 5,
+        "save_last": True,
+        "save_optimizer": True,
+        "save_param_scheduler": True,
+        "save_best": "coco/segm_mAP",
+        "rule": "greater",
+        "max_keep_ckpts": 3,
+    }
+    assert config["log_processor"]["by_epoch"] is True
+    assert config["randomness"] == {"seed": 42, "deterministic": False}
+    assert config["resume"] is False
+    assert config["load_from"] is None
+    assert config["work_dir"] == str(work_dir.resolve())
+
+    train_loader = cast(dict[str, Any], config["train_dataloader"])
+    train_dataset = cast(dict[str, Any], train_loader["dataset"])
+    val_loader = cast(dict[str, Any], config["val_dataloader"])
+    val_dataset = cast(dict[str, Any], val_loader["dataset"])
+    assert train_loader["batch_size"] == 1
+    assert train_loader["sampler"] == {"type": "DefaultSampler", "shuffle": True}
+    assert train_dataset["ann_file"] == "train/annotations.json"
+    assert train_dataset["data_prefix"] == {"img": "train/images/"}
+    assert train_dataset["filter_cfg"]["filter_empty_gt"] is False
+    assert val_dataset["ann_file"] == "val/annotations.json"
+    assert val_dataset["data_prefix"] == {"img": "val/images/"}
+    assert val_dataset["test_mode"] is True
+    assert val_dataset["filter_cfg"]["filter_empty_gt"] is False
+    assert config["val_evaluator"]["ann_file"] == str(
+        val_spec.annotation_path
+    )
+    assert config["test_dataloader"] is None
+    assert config["test_evaluator"] is None
+    assert "test/annotations.json" not in repr(config)
+
+    assert evidence["status"] == "pass"
+    assert evidence["mode"] == "real"
+    assert evidence["engineering_only"] is True
+    assert evidence["overfit_gate_passed"] is False
+    assert evidence["overfit_best_mask_ap50"] == 0.223
+    assert evidence["overfit_required_mask_ap50"] == 0.8
+    assert evidence["epochs"] == 50
+    assert evidence["validation_interval_epochs"] == 1
+    assert evidence["checkpoint_interval_epochs"] == 5
+    assert evidence["best_checkpoint_metric"] == "coco/segm_mAP"
+    assert evidence["train_dataset"]["name"] == "stage-b-six-class-train"
+    assert evidence["validation_dataset"]["name"] == "stage-b-six-class-val"
+    assert evidence["classes"] == list(ROAD_DAMAGE_CLASSES)
+    assert evidence["num_things_classes"] == len(ROAD_DAMAGE_CLASSES)
+    assert evidence["amp_enabled"] is False
+    assert evidence["topology_loss_enabled"] is False
+    assert evidence["held_out_test_evaluated"] is False
+    assert evidence["query_capacity"] == 100
+    assert evidence["train_query_capacity_exceeded"] is False
 
 
 def test_build_overfit_config_accepts_mmengine_config_wrapper(
@@ -478,8 +656,11 @@ class FakeRunner:
         work_dir.mkdir(parents=True, exist_ok=True)
         if self.fail:
             raise RuntimeError("training failed")
-        max_iters = self.config["train_cfg"]["max_iters"]
-        checkpoint = work_dir / f"iter_{max_iters}.pth"
+        train_cfg = self.config["train_cfg"]
+        if train_cfg["type"] == "EpochBasedTrainLoop":
+            checkpoint = work_dir / f"epoch_{train_cfg['max_epochs']}.pth"
+        else:
+            checkpoint = work_dir / f"iter_{train_cfg['max_iters']}.pth"
         checkpoint.write_bytes(b"checkpoint")
         (work_dir / "last_checkpoint").write_text(
             str(checkpoint.resolve()),
@@ -571,6 +752,69 @@ def test_smoke_mode_runs_one_iteration_and_requires_checkpoint(tmp_path: Path) -
     run_manifest = json.loads((work_dir / "run_manifest.json").read_text())
     assert run_manifest["status"] == "finished"
     assert run_manifest["latest_checkpoint"] == report["latest_checkpoint"]
+
+
+def test_real_mode_trains_full_splits_and_records_epoch_checkpoint(
+    tmp_path: Path,
+) -> None:
+    train_spec, val_spec = _write_full_splits(tmp_path / "dataset")
+    checkpoint = tmp_path / "mit_b0.pth"
+    checkpoint.write_bytes(b"pretrained")
+    runners: list[FakeRunner] = []
+    work_dir = tmp_path / "real"
+
+    report = execute_full_run(
+        _project_config(),
+        train_spec,
+        validation_spec=val_spec,
+        pretrained_checkpoint=checkpoint,
+        work_dir=work_dir,
+        runtime=_training_runtime(tmp_path, runners),
+        checkpoint_verifier=_checkpoint_verifier,
+        git_commit_getter=lambda: "abc123",
+    )
+
+    expected_checkpoint = (work_dir / "epoch_50.pth").resolve()
+    assert report["status"] == "pass"
+    assert report["mode"] == "real"
+    assert report["runner_started"] is True
+    assert report["latest_checkpoint"] == str(expected_checkpoint)
+    assert runners[0].config["train_cfg"]["max_epochs"] == 50
+    run_manifest = json.loads((work_dir / "run_manifest.json").read_text())
+    assert run_manifest["status"] == "finished"
+    assert run_manifest["engineering_only"] is True
+    assert run_manifest["overfit_gate_passed"] is False
+    assert run_manifest["git_commit"] == "abc123"
+    assert run_manifest["latest_checkpoint"] == str(expected_checkpoint)
+
+
+def test_real_mode_resume_accepts_epoch_checkpoint_without_pointer(
+    tmp_path: Path,
+) -> None:
+    train_spec, val_spec = _write_full_splits(tmp_path / "dataset")
+    pretrained = tmp_path / "mit_b0.pth"
+    pretrained.write_bytes(b"pretrained")
+    work_dir = tmp_path / "real"
+    work_dir.mkdir()
+    existing = work_dir / "epoch_15.pth"
+    existing.write_bytes(b"existing checkpoint")
+    runners: list[FakeRunner] = []
+
+    report = execute_full_run(
+        _project_config(),
+        train_spec,
+        validation_spec=val_spec,
+        pretrained_checkpoint=pretrained,
+        work_dir=work_dir,
+        resume=True,
+        runtime=_training_runtime(tmp_path, runners),
+        checkpoint_verifier=_checkpoint_verifier,
+        git_commit_getter=lambda: "abc123",
+    )
+
+    assert report["resumed_from"] == str(existing.resolve())
+    assert runners[0].config["resume"] is True
+    assert runners[0].config["load_from"] == str(existing.resolve())
 
 
 def test_resume_uses_existing_checkpoint_and_mmengine_resume_flag(
