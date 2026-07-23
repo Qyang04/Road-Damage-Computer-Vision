@@ -129,10 +129,11 @@ download a one-time snapshot:
    bash scripts/hpc_fetch_dataset.sh <the link>
    ```
    This ensures a supported `gdown` is available, downloads the public
-   Drive folder to a staging directory, validates all three COCO splits,
-   and only then replaces `data/splits/`. A failed transfer leaves the
-   current dataset untouched. `config.yaml -> paths.data_splits` already
-   points there, so their training script just works afterward.
+   Drive folder to a resumable staging directory, validates all three COCO
+   splits, and only then replaces `data/splits/`. A failed transfer leaves
+   the current dataset untouched and retains partial files; rerunning the
+   same command continues that transfer. `config.yaml -> paths.data_splits`
+   already points there, so their training script just works afterward.
 3. Re-run step 2 any time you push a newer dataset to Drive — it's a
    fresh download each time, not a live sync, so re-running is how they
    pick up updates.

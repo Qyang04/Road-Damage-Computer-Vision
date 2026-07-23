@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -184,9 +184,23 @@ def _find_dataset_root(staging: Path) -> Path:
 
 def _run_gdown(url: str, staging: Path) -> None:
     subprocess.run(
-        [sys.executable, "-m", "gdown", "--folder", url, "-O", str(staging)],
+        [
+            sys.executable,
+            "-m",
+            "gdown",
+            "--folder",
+            "--continue",
+            url,
+            "-O",
+            str(staging),
+        ],
         check=True,
     )
+
+
+def _staging_path(url: str, target: Path) -> Path:
+    fingerprint = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+    return target.parent / f".splits-download-{fingerprint}"
 
 
 def _activate_dataset(candidate: Path, target: Path) -> None:
@@ -220,17 +234,24 @@ def fetch_dataset(
         raise ValueError("Google Drive folder URL or ID must not be empty")
     target_path = Path(target).resolve()
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(
-        tempfile.mkdtemp(prefix=".splits-download-", dir=target_path.parent)
-    ).resolve()
+    staging = _staging_path(url, target_path).resolve()
+    staging.mkdir(exist_ok=True)
+    activated = False
     try:
         downloader(url, staging)
         candidate = _find_dataset_root(staging)
         report = validate_split_dataset(candidate, config_path)
         _activate_dataset(candidate, target_path)
+        activated = True
         return report
+    except Exception:
+        print(
+            f"[INFO] Partial download retained for retry: {staging}",
+            file=sys.stderr,
+        )
+        raise
     finally:
-        if staging.exists():
+        if activated and staging.exists():
             shutil.rmtree(staging)
 
 
