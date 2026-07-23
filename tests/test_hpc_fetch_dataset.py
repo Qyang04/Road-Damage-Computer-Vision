@@ -30,7 +30,7 @@ def _write_dataset(root: Path, *, omit_train_image: bool = False) -> None:
     for split_index, split in enumerate(SPLITS):
         split_dir = root / split
         image_dir = split_dir / "images"
-        image_dir.mkdir(parents=True)
+        image_dir.mkdir(parents=True, exist_ok=True)
         image_name = f"{split}.jpg"
         if not (omit_train_image and split == "train"):
             (image_dir / image_name).write_bytes(b"fixture")
@@ -88,14 +88,19 @@ def test_validator_accepts_complete_four_class_instance_splits(
     }
 
 
-def test_failed_download_validation_preserves_active_dataset(tmp_path: Path) -> None:
+def test_failed_download_is_resumable_and_preserves_active_dataset(
+    tmp_path: Path,
+) -> None:
     config_path = tmp_path / "config.yaml"
     target = tmp_path / "data" / "splits"
     _write_config(config_path)
     target.mkdir(parents=True)
     (target / "existing.marker").write_text("keep", encoding="utf-8")
 
+    staging_paths: list[Path] = []
+
     def incomplete_download(_url: str, staging: Path) -> None:
+        staging_paths.append(staging)
         _write_dataset(staging, omit_train_image=True)
 
     with pytest.raises(ValueError, match="missing 1 referenced image"):
@@ -107,6 +112,23 @@ def test_failed_download_validation_preserves_active_dataset(tmp_path: Path) -> 
         )
 
     assert (target / "existing.marker").read_text(encoding="utf-8") == "keep"
+    retained = list(target.parent.glob(".splits-download-*"))
+    assert retained == staging_paths
+
+    def resumed_download(_url: str, staging: Path) -> None:
+        staging_paths.append(staging)
+        _write_dataset(staging)
+
+    report = fetch_dataset(
+        "https://drive.google.com/drive/folders/fixture",
+        target=target,
+        config_path=config_path,
+        downloader=resumed_download,
+    )
+
+    assert staging_paths[0] == staging_paths[1]
+    assert report["splits"]["train"] == {"images": 1, "annotations": 1}
+    assert not (target / "existing.marker").exists()
     assert not list(target.parent.glob(".splits-download-*"))
 
 
@@ -148,6 +170,7 @@ def test_gdown_command_uses_current_folder_cli(monkeypatch, tmp_path: Path) -> N
     assert isinstance(command, list)
     assert command[1:4] == ["-m", "gdown", "--folder"]
     assert "--remaining-ok" not in command
+    assert "--continue" in command
     assert command[-2:] == ["-O", str(tmp_path)]
     assert observed["check"] is True
 
