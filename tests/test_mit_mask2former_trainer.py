@@ -120,6 +120,7 @@ def _project_config() -> dict[str, Any]:
             "full_val_interval": 1,
             "full_checkpoint_interval": 5,
             "full_training_engineering_only": True,
+            "validation_fp16": True,
             "overfit_gate_passed": False,
             "overfit_best_mask_ap50": 0.223,
             "overfit_required_mask_ap50": 0.8,
@@ -276,6 +277,7 @@ def test_project_config_freezes_bounded_overfit_settings() -> None:
         "full_val_interval": 1,
         "full_checkpoint_interval": 5,
         "full_training_engineering_only": True,
+        "validation_fp16": True,
         "overfit_gate_passed": False,
         "overfit_best_mask_ap50": 0.223,
         "overfit_required_mask_ap50": 0.8,
@@ -431,7 +433,7 @@ def test_build_full_config_locks_50_epoch_engineering_baseline(
         "max_epochs": 50,
         "val_interval": 1,
     }
-    assert config["val_cfg"] == {"type": "ValLoop"}
+    assert config["val_cfg"] == {"type": "ValLoop", "fp16": True}
     assert config["test_cfg"] is None
     assert config["param_scheduler"] == []
     assert config["optim_wrapper"]["optimizer"] == {
@@ -497,6 +499,8 @@ def test_build_full_config_locks_50_epoch_engineering_baseline(
     assert evidence["classes"] == list(ROAD_DAMAGE_CLASSES)
     assert evidence["num_things_classes"] == len(ROAD_DAMAGE_CLASSES)
     assert evidence["amp_enabled"] is False
+    assert evidence["training_amp_enabled"] is False
+    assert evidence["validation_fp16_enabled"] is True
     assert evidence["topology_loss_enabled"] is False
     assert evidence["held_out_test_evaluated"] is False
     assert evidence["query_capacity"] == 100

@@ -185,7 +185,10 @@ def _configure_runtime(
         "max_epochs": settings["full_epochs"],
         "val_interval": settings["full_val_interval"],
     }
-    config["val_cfg"] = {"type": "ValLoop"}
+    config["val_cfg"] = {
+        "type": "ValLoop",
+        "fp16": settings["validation_fp16"],
+    }
     config["test_cfg"] = None
     config["default_hooks"] = {
         "timer": {"type": "IterTimerHook"},
@@ -273,6 +276,8 @@ def _full_run_evidence(
         "learning_rate": settings["learning_rate"],
         "backbone_lr_multiplier": 0.1,
         "amp_enabled": False,
+        "training_amp_enabled": False,
+        "validation_fp16_enabled": settings["validation_fp16"],
         "seed": settings["seed"],
         "strict_determinism_enabled": settings["strict_determinism"],
         "reproducibility_policy": "seeded_best_effort",
@@ -338,6 +343,7 @@ def _locked_full_settings(project_config: Mapping[str, Any]) -> dict[str, Any]:
         "full_val_interval": LOCKED_FULL_VAL_INTERVAL,
         "full_checkpoint_interval": LOCKED_FULL_CHECKPOINT_INTERVAL,
         "full_training_engineering_only": True,
+        "validation_fp16": True,
         "overfit_gate_passed": False,
         "overfit_best_mask_ap50": RECORDED_OVERFIT_BEST_MASK_AP50,
         "overfit_required_mask_ap50": REQUIRED_OVERFIT_MASK_AP50,
