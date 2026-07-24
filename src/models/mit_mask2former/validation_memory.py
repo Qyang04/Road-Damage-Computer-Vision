@@ -87,6 +87,9 @@ def build_validation_memory_config(
     config["optim_wrapper"] = None
     config["param_scheduler"] = None
     config["val_cfg"] = {"type": "ValLoop", "fp16": True}
+    default_hooks = dict(_mapping(config.get("default_hooks"), "default_hooks"))
+    default_hooks.pop("checkpoint", None)
+    config["default_hooks"] = default_hooks
     config["test_dataloader"] = None
     config["test_cfg"] = None
     config["test_evaluator"] = None

@@ -252,6 +252,7 @@ def test_memory_config_targets_4000x3000_image_with_validation_fp16(
     assert config["train_dataloader"] is None
     assert config["train_cfg"] is None
     assert config["optim_wrapper"] is None
+    assert "checkpoint" not in config["default_hooks"]
     assert evidence["image_id"] == 3220
     assert evidence["original_shape"] == [3000, 4000]
     assert evidence["pixel_count"] == 12_000_000
