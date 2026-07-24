@@ -118,6 +118,9 @@ mit_mask2former:
   full_val_interval: 1
   full_checkpoint_interval: 5
   full_training_engineering_only: true
+  # Training remains FP32. Validation uses autocast because Mask2Former restores
+  # all 100 query masks to original resolution; a 4000x3000 image OOMs in FP32.
+  validation_fp16: true
   overfit_gate_passed: false
   overfit_best_mask_ap50: 0.223
   overfit_required_mask_ap50: 0.80
