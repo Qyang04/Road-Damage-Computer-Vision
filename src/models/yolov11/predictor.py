@@ -25,6 +25,7 @@ class YOLOv11Predictor:
         self.model = yolo_class(str(weights_path))
         self.conf = config["yolov11"]["conf_threshold"]
         self.iou = config["yolov11"]["iou_threshold"]
+        self.device = config["yolov11"].get("device", 0)
         self.class_names = _class_names(config)
 
     def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
@@ -34,6 +35,8 @@ class YOLOv11Predictor:
             source=frame_bgr,
             conf=self.conf,
             iou=self.iou,
+            device=self.device,
+            retina_masks=True,
             task="segment",
             verbose=False,
         )[0]
@@ -54,6 +57,11 @@ class YOLOv11Predictor:
         ):
             x1, y1, x2, y2 = box
             mask_binary = (mask > 0.5).astype(np.uint8)
+            if mask_binary.shape != frame_bgr.shape[:2]:
+                raise RuntimeError(
+                    "YOLO mask was not restored to the original frame shape; "
+                    f"expected {frame_bgr.shape[:2]}, observed {mask_binary.shape}"
+                )
             detections.append(
                 DetectionResult(
                     bbox=(float(x1), float(y1), float(x2), float(y2)),
@@ -81,6 +89,6 @@ def _class_name(class_names: list[str], class_id: int) -> str:
 
 
 def _load_yolo_class() -> Callable[[str], Any]:
-    from ultralytics import YOLO
+    from ultralytics import YOLO  # type: ignore[reportMissingImports]
 
     return YOLO
