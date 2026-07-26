@@ -90,13 +90,16 @@ class MaskRCNNPredictor:
             x1, y1, x2, y2 = box
             # collapse the soft mask into a clean 0/1 mask
             mask_binary = (mask > 0.5).astype(np.uint8)
+            mask_area = int(mask_binary.sum())
+            if mask_area == 0:
+                continue
             detections.append(
                 DetectionResult(
                     bbox=(float(x1), float(y1), float(x2), float(y2)),
                     class_id=int(class_id),
                     class_name=_class_name(self.class_names, int(class_id)),
                     confidence=float(confidence),
-                    mask_area=int(mask_binary.sum()),
+                    mask_area=mask_area,
                     mask=mask_binary,
                     severity={},
                 )
