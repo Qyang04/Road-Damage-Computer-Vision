@@ -1,8 +1,8 @@
 """C5 visual spot-check for Mask R-CNN predictions.
 
-Runs the predictor over held-out test images and writes annotated previews so
-masks can be eyeballed before CP3 handoff. Alligator cracking (D20) and
-potholes (D40) get called out separately in the summary — those are the
+Runs the predictor over review images and writes annotated previews so masks
+can be eyeballed before CP3 handoff. Alligator cracks and potholes get called
+out separately in the summary — those are the
 irregular shapes where two-stage segmentation is expected to beat YOLO's
 prototype masks, so they are what the human check should focus on.
 """
@@ -20,7 +20,7 @@ from src.pipeline.schemas import DetectionResult
 
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
-FOCUS_CLASSES = ("D20", "D40")
+FOCUS_CLASSES = ("Alligator Crack", "Pothole")
 MASK_COLOUR = np.array([0, 0, 255], dtype=np.uint8)
 BOX_COLOUR = (0, 255, 255)
 FOCUS_BOX_COLOUR = (0, 128, 255)
@@ -41,8 +41,8 @@ def run_spot_check(
     """Annotate up to ``max_images`` test frames and summarise per image.
 
     Each summary row carries a ``focus`` list of ``(class_name, confidence,
-    mask_area)`` tuples for D20/D40 hits — the rows worth pulling up for the
-    visual pass.
+    mask_area)`` tuples for alligator-crack/pothole hits — the rows worth
+    pulling up for the visual pass.
     """
 
     source_dir = Path(image_dir)
@@ -84,7 +84,7 @@ def run_spot_check(
 
 
 def print_summary(summary: list[dict]) -> None:
-    """Print one line per image, then the D20/D40 rows to inspect first."""
+    """Print one line per image, then the focus-class rows to inspect first."""
 
     for row in summary:
         print(f"{row['image']}: {row['detections']} detections {row['classes']}")
@@ -94,9 +94,15 @@ def print_summary(summary: list[dict]) -> None:
         for name, conf, area in row["focus"]
     ]
     if not focus_rows:
-        print("No D20/D40 detections found — widen max_images before signing off C5.")
+        print(
+            "No Alligator Crack/Pothole detections found — "
+            "widen max_images before signing off C5."
+        )
         return
-    print(f"\n{len(focus_rows)} D20/D40 detections to visually verify:")
+    print(
+        f"\n{len(focus_rows)} Alligator Crack/Pothole "
+        "detections to visually verify:"
+    )
     for image, name, conf, area in focus_rows:
         print(f"  {image} | {name} | conf={conf:.2f} | mask_area={area}")
 

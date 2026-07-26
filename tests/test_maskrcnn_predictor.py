@@ -127,6 +127,23 @@ def test_predict_frame_filters_below_locked_score_threshold(config):
         assert det.mask.shape == frame.shape[:2]
 
 
+def test_predict_frame_skips_scored_empty_masks(config):
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+    masks = np.zeros((2, 64, 64), dtype=np.float32)
+    masks[1, :8, :8] = 1.0
+    instances = FakeInstances(
+        bboxes=[[0.0, 0.0, 8.0, 8.0], [0.0, 0.0, 8.0, 8.0]],
+        scores=[0.9, 0.8],
+        labels=[0, 1],
+        masks=masks,
+    )
+
+    detections = _make_predictor(config, instances).predict_frame(frame)
+
+    assert [det.class_name for det in detections] == [config["classes"][1]]
+    assert detections[0].mask_area == 64
+
+
 def test_predict_frame_returns_empty_for_no_instances(config):
     frame = np.zeros((64, 64, 3), dtype=np.uint8)
     instances = FakeInstances(bboxes=[], scores=[], labels=[])
