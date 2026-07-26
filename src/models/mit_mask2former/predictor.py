@@ -155,7 +155,12 @@ def build_mit_b0_inference_config(
     _validate_pack_meta(pack.get("meta_keys"))
 
     resize["scale"] = (image_size, image_size)
-    dataset["pipeline"] = [load, resize, pack]
+    pad = {
+        "type": "Pad",
+        "size": (image_size, image_size),
+        "pad_val": {"img": 0, "masks": 0, "seg": 255},
+    }
+    dataset["pipeline"] = [load, resize, pad, pack]
     dataset["metainfo"] = {"classes": tuple(class_names)}
     return config
 
