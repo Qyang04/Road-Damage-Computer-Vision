@@ -31,6 +31,7 @@ if [[ "${1:-}" == "--track-a" ]]; then
         tests/test_merge_sources.py \
         tests/test_splitter.py \
         tests/test_coco_to_yolo.py \
+        tests/test_stage_b_mask_audit.py \
         tests/test_preprocessor.py \
         tests/test_traditional_cv.py \
         -v --tb=short
