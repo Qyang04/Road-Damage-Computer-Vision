@@ -322,6 +322,29 @@ def test_predict_frame_preserves_original_square_and_non_square_shape(
     assert inference.calls == [(detector.model, frame)]
 
 
+def test_predict_frame_skips_empty_mask_queries(tmp_path: Path) -> None:
+    project_config = _project_config()
+    project_config["mit_mask2former"]["score_threshold"] = 0.0
+    instances = _instances(
+        64,
+        64,
+        labels=(0, 1),
+        scores=(0.91, 0.0),
+    )
+    instances.masks.array[1] = False
+    predictor, _, _ = _predictor(
+        tmp_path,
+        FakeResult(instances),
+        project_config=project_config,
+    )
+
+    detections = predictor.predict_frame(np.zeros((64, 64, 3), dtype=np.uint8))
+
+    assert len(detections) == 1
+    assert detections[0].class_id == 0
+    assert detections[0].mask_area == 8
+
+
 def test_predictor_builds_locked_config_checkpoint_and_device(tmp_path: Path) -> None:
     predictor, detector, _ = _predictor(
         tmp_path,

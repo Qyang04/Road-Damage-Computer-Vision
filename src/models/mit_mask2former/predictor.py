@@ -91,7 +91,7 @@ class MiTMask2FormerPredictor:
             mask = arrays.masks[index].astype(np.uint8, copy=True)
             mask_area = int(mask.sum())
             if mask_area == 0:
-                raise RuntimeError("Mask2Former returned a scored instance with an empty mask")
+                continue
             x1, y1, x2, y2 = arrays.boxes[index]
             detections.append(
                 DetectionResult(
