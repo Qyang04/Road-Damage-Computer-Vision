@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.models.yolov11.predictor import YOLOv11Predictor
 from src.pipeline.schemas import DetectionResult
@@ -97,6 +98,8 @@ def test_predict_frame_returns_detection_results_with_empty_severity() -> None:
     assert predict_call["source"] is frame
     assert predict_call["conf"] == 0.25
     assert predict_call["iou"] == 0.5
+    assert predict_call["device"] == 0
+    assert predict_call["retina_masks"] is True
     assert predict_call["task"] == "segment"
     assert predict_call["verbose"] is False
 
@@ -106,3 +109,11 @@ def test_predict_frame_returns_empty_list_when_result_has_no_masks() -> None:
     frame = np.zeros((4, 4, 3), dtype=np.uint8)
 
     assert predictor.predict_frame(frame) == []
+
+
+def test_predict_frame_rejects_mask_not_restored_to_original_shape() -> None:
+    predictor = YOLOv11Predictor("weights.pt", _config(), yolo_cls=FakeYOLO)
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+
+    with pytest.raises(RuntimeError, match="original frame shape"):
+        predictor.predict_frame(frame)

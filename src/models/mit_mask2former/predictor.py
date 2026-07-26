@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+from contextlib import nullcontext
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ class MiTMask2FormerPredictor:
         detector_builder: Callable[[Any, str, str], Any] | None = None,
         inference_func: Callable[[Any, np.ndarray], Any] | None = None,
         base_config_loader: Callable[[], Any] | None = None,
+        autocast_context_factory: Callable[[], Any] | None = None,
     ) -> None:
         checkpoint = Path(weights_path).expanduser().resolve()
         if not checkpoint.is_file():
@@ -44,6 +46,9 @@ class MiTMask2FormerPredictor:
         )
         image_size = _image_size(config)
         selected_device = device or _device_str(predictor_config.get("device"))
+        validation_fp16 = _validation_fp16(
+            predictor_config.get("validation_fp16", False)
+        )
 
         load_base = base_config_loader or _load_base_config_loader()
         model_config = build_mit_b0_inference_config(
@@ -53,13 +58,18 @@ class MiTMask2FormerPredictor:
         )
         build_detector = detector_builder or _load_detector_builder()
         self._inference = inference_func or _load_inference_func()
+        self._autocast_context = (
+            autocast_context_factory
+            or _autocast_context_factory(selected_device, validation_fp16)
+        )
         self.model = build_detector(model_config, str(checkpoint), selected_device)
 
     def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
         """Return instance masks in the input frame's original coordinates."""
 
         _validate_bgr_frame(frame_bgr)
-        result = self._inference(self.model, frame_bgr)
+        with self._autocast_context():
+            result = self._inference(self.model, frame_bgr)
         instances = getattr(result, "pred_instances", None)
         if instances is None:
             raise RuntimeError("Mask2Former result does not contain pred_instances")
@@ -235,6 +245,27 @@ def _score_threshold(value: Any) -> float:
             "config.mit_mask2former.score_threshold must be between 0 and 1"
         )
     return threshold
+
+
+def _validation_fp16(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("config.mit_mask2former.validation_fp16 must be boolean")
+    return value
+
+
+def _autocast_context_factory(
+    selected_device: str,
+    validation_fp16: bool,
+) -> Callable[[], Any]:
+    if not validation_fp16 or not selected_device.startswith("cuda"):
+        return nullcontext
+
+    def autocast_context() -> Any:
+        import torch
+
+        return torch.autocast(device_type="cuda", dtype=torch.float16)
+
+    return autocast_context
 
 
 def _device_str(value: Any) -> str:

@@ -75,6 +75,21 @@ class InferenceRecorder:
         return self.result
 
 
+class ContextRecorder:
+    def __init__(self) -> None:
+        self.entered = 0
+        self.exited = 0
+
+    def __call__(self) -> "ContextRecorder":
+        return self
+
+    def __enter__(self) -> None:
+        self.entered += 1
+
+    def __exit__(self, *args: object) -> None:
+        self.exited += 1
+
+
 class ConfigLike:
     """Minimal MMEngine Config behavior without requiring framework imports."""
 
@@ -211,6 +226,7 @@ def _predictor(
     *,
     project_config: dict[str, Any] | None = None,
     official_config: dict[str, Any] | None = None,
+    autocast_context_factory: Any | None = None,
 ) -> tuple[MiTMask2FormerPredictor, DetectorRecorder, InferenceRecorder]:
     checkpoint = tmp_path / "model.pth"
     checkpoint.write_bytes(b"fixture")
@@ -222,6 +238,7 @@ def _predictor(
         detector_builder=detector,
         inference_func=inference,
         base_config_loader=lambda: official_config or _official_config(),
+        autocast_context_factory=autocast_context_factory,
     )
     return predictor, detector, inference
 
@@ -317,6 +334,24 @@ def test_predictor_builds_locked_config_checkpoint_and_device(tmp_path: Path) ->
     assert built_config["model"]["panoptic_fusion_head"]["num_stuff_classes"] == 0
     assert Path(weights).name == "model.pth"
     assert device == "cuda:0"
+
+
+def test_predictor_uses_validation_fp16_context_for_large_image_safety(
+    tmp_path: Path,
+) -> None:
+    project_config = _project_config()
+    project_config["mit_mask2former"]["validation_fp16"] = True
+    context = ContextRecorder()
+    predictor, _, _ = _predictor(
+        tmp_path,
+        FakeResult(_instances(64, 64, labels=(), scores=())),
+        project_config=project_config,
+        autocast_context_factory=context,
+    )
+
+    assert predictor.predict_frame(np.zeros((64, 64, 3), dtype=np.uint8)) == []
+    assert context.entered == 1
+    assert context.exited == 1
 
 
 def test_predictor_builds_member_dataset_class_contract(tmp_path: Path) -> None:
