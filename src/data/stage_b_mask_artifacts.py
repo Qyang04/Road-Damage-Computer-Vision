@@ -15,7 +15,8 @@ import cv2  # type: ignore[reportMissingImports]
 from src.data.segmentation_gallery import render_ground_truth_preview
 from src.data.stage_b_mask_audit import GalleryCandidate
 
-MANIFEST_SCHEMA_VERSION = "1.0"
+MANIFEST_SCHEMA_VERSION = "1.1"
+MAX_UNFLAGGED_RESERVATION_PER_CLASS = 4
 _INVALID_CODES = {
     "invalid_bbox",
     "non_finite_coordinate",
@@ -214,9 +215,9 @@ def format_stage_b_audit_markdown(
     lines.extend(("", "## Per-Class Review Galleries", ""))
     samples_by_class: dict[tuple[Any, str], list[dict[str, Any]]] = defaultdict(list)
     for sample in manifest["samples"]:
-        samples_by_class[
-            (sample["category_id"], sample["category_name"])
-        ].append(sample)
+        samples_by_class[(sample["category_id"], sample["category_name"])].append(
+            sample
+        )
     unavailable = {
         (item["category_id"], item["category_name"]): item
         for item in manifest["unavailable"]
@@ -286,15 +287,210 @@ def _select_candidates(
                 }
             )
             continue
-        ranked = sorted(
-            available,
-            key=lambda candidate: _selection_rank(candidate, seed=seed),
-        )
         selected.extend(
-            (candidate, _sample_kind(candidate))
-            for candidate in ranked[:samples_per_class]
+            _select_class_candidates(
+                available,
+                samples_per_class=samples_per_class,
+                seed=seed,
+            )
         )
     return selected, unavailable
+
+
+def _select_class_candidates(
+    available: list[GalleryCandidate],
+    *,
+    samples_per_class: int,
+    seed: int,
+) -> list[tuple[GalleryCandidate, str]]:
+    """Balance diagnostic evidence while reserving unflagged candidates."""
+
+    unflagged = [
+        candidate
+        for candidate in available
+        if _sample_kind(candidate) == "unflagged_non_rectangular"
+    ]
+    unflagged_quota = min(
+        len(unflagged),
+        MAX_UNFLAGGED_RESERVATION_PER_CLASS,
+        max(1, samples_per_class // 3),
+    )
+    reserved = _select_unflagged_across_splits(
+        unflagged,
+        limit=unflagged_quota,
+        seed=seed,
+    )
+    selected_keys = {_candidate_key(candidate) for candidate in reserved}
+    diagnostic_limit = samples_per_class - len(reserved)
+    diagnostics = _select_balanced_diagnostics(
+        available,
+        selected_keys=selected_keys,
+        limit=diagnostic_limit,
+        seed=seed,
+    )
+    selected_keys.update(_candidate_key(candidate) for candidate, _ in diagnostics)
+
+    selected: list[tuple[GalleryCandidate, str]] = [
+        *diagnostics,
+        *[(candidate, "unflagged_non_rectangular") for candidate in reserved],
+    ]
+    remaining = samples_per_class - len(selected)
+    if remaining <= 0:
+        return selected
+
+    ranked = sorted(
+        available,
+        key=lambda candidate: _selection_rank(candidate, seed=seed),
+    )
+    for candidate in ranked:
+        key = _candidate_key(candidate)
+        if key in selected_keys:
+            continue
+        selected.append((candidate, _sample_kind(candidate)))
+        selected_keys.add(key)
+        if len(selected) == samples_per_class:
+            break
+    return selected
+
+
+def _select_unflagged_across_splits(
+    candidates: list[GalleryCandidate],
+    *,
+    limit: int,
+    seed: int,
+) -> list[GalleryCandidate]:
+    """Choose deterministic unflagged examples with split coverage first."""
+
+    if limit <= 0:
+        return []
+    ranked = sorted(
+        candidates,
+        key=lambda candidate: _selection_rank(candidate, seed=seed),
+    )
+    split_order = [
+        *[
+            split
+            for split in ("train", "val", "test")
+            if any(candidate.split == split for candidate in ranked)
+        ],
+        *sorted(
+            {
+                candidate.split
+                for candidate in ranked
+                if candidate.split not in {"train", "val", "test"}
+            }
+        ),
+    ]
+    selected: list[GalleryCandidate] = []
+    selected_keys: set[tuple[str, str, str, str]] = set()
+    for split in split_order:
+        candidate = next(
+            (
+                item
+                for item in ranked
+                if item.split == split and _candidate_key(item) not in selected_keys
+            ),
+            None,
+        )
+        if candidate is None:
+            continue
+        selected.append(candidate)
+        selected_keys.add(_candidate_key(candidate))
+        if len(selected) == limit:
+            return selected
+
+    for candidate in ranked:
+        key = _candidate_key(candidate)
+        if key in selected_keys:
+            continue
+        selected.append(candidate)
+        selected_keys.add(key)
+        if len(selected) == limit:
+            break
+    return selected
+
+
+def _select_balanced_diagnostics(
+    candidates: list[GalleryCandidate],
+    *,
+    selected_keys: set[tuple[str, str, str, str]],
+    limit: int,
+    seed: int,
+) -> list[tuple[GalleryCandidate, str]]:
+    """Round-robin across issue kinds instead of exhausting one kind first."""
+
+    if limit <= 0:
+        return []
+    bucket_kinds = (
+        "exact_bbox_rectangle",
+        "near_bbox_rectangle",
+        "invalid_geometry",
+        "low_bbox_coverage",
+        "high_instance_image",
+        "multipart_segmentation",
+        "four_vertex_polygon",
+    )
+    buckets = {
+        kind: sorted(
+            (candidate for candidate in candidates if _matches_bucket(candidate, kind)),
+            key=lambda candidate: _selection_rank(candidate, seed=seed),
+        )
+        for kind in bucket_kinds
+    }
+    offsets = {kind: 0 for kind in bucket_kinds}
+    selected: list[tuple[GalleryCandidate, str]] = []
+    used_keys = set(selected_keys)
+    while len(selected) < limit:
+        made_progress = False
+        for kind in bucket_kinds:
+            bucket = buckets[kind]
+            while offsets[kind] < len(bucket):
+                candidate = bucket[offsets[kind]]
+                offsets[kind] += 1
+                key = _candidate_key(candidate)
+                if key in used_keys:
+                    continue
+                selected.append((candidate, kind))
+                used_keys.add(key)
+                made_progress = True
+                break
+            if len(selected) == limit:
+                return selected
+        if not made_progress:
+            break
+    return selected
+
+
+def _matches_bucket(candidate: GalleryCandidate, kind: str) -> bool:
+    codes = set(candidate.codes)
+    if kind == "exact_bbox_rectangle":
+        return "exact_bbox_rectangle" in codes
+    if kind == "near_bbox_rectangle":
+        return "near_bbox_rectangle" in codes
+    if kind == "invalid_geometry":
+        return bool(codes & _INVALID_CODES)
+    if kind == "low_bbox_coverage":
+        return "low_bbox_coverage" in codes
+    if kind == "high_instance_image":
+        return candidate.instances_in_image > 100
+    if kind == "multipart_segmentation":
+        return "multipart_segmentation" in codes
+    if kind == "four_vertex_polygon":
+        return (
+            "four_vertex_polygon" in codes
+            and "exact_bbox_rectangle" not in codes
+            and "near_bbox_rectangle" not in codes
+        )
+    raise ValueError(f"Unsupported gallery bucket: {kind}")
+
+
+def _candidate_key(candidate: GalleryCandidate) -> tuple[str, str, str, str]:
+    return (
+        candidate.split,
+        str(candidate.category_id),
+        str(candidate.image_id),
+        str(candidate.annotation_id),
+    )
 
 
 def _selection_rank(
@@ -311,7 +507,7 @@ def _selection_rank(
         "multipart_segmentation": 4,
         "high_instance_image": 5,
         "four_vertex_polygon": 6,
-        "random": 7,
+        "unflagged_non_rectangular": 7,
     }[kind]
     digest = hashlib.sha256(
         (
@@ -338,7 +534,7 @@ def _sample_kind(candidate: GalleryCandidate) -> str:
         return "high_instance_image"
     if "four_vertex_polygon" in codes:
         return "four_vertex_polygon"
-    return "random"
+    return "unflagged_non_rectangular"
 
 
 def _render_candidate(
@@ -350,7 +546,9 @@ def _render_candidate(
     images_dir = (root / candidate.split / "images").resolve()
     image_path = (images_dir / candidate.file_name).resolve()
     if not image_path.is_relative_to(images_dir):
-        raise ValueError(f"Selected image escapes split directory: {candidate.file_name}")
+        raise ValueError(
+            f"Selected image escapes split directory: {candidate.file_name}"
+        )
     if not image_path.is_file():
         raise FileNotFoundError(f"Missing selected image: {image_path}")
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
@@ -362,10 +560,7 @@ def _render_candidate(
             f"Image dimensions disagree with COCO metadata: {candidate.file_name}"
         )
 
-    label = (
-        f"{candidate.category_name} {sample_kind} "
-        f"ann={candidate.annotation_id}"
-    )
+    label = f"{candidate.category_name} {sample_kind} ann={candidate.annotation_id}"
     preview = render_ground_truth_preview(
         image,
         candidate.annotation,
@@ -436,6 +631,10 @@ def _build_manifest(
             "samples_per_class": samples_per_class,
             "seed": seed,
             "diagnostic_only": True,
+            "strategy": "balanced-diagnostics-with-unflagged-reservation",
+            "max_unflagged_reservation_per_class": (
+                MAX_UNFLAGGED_RESERVATION_PER_CLASS
+            ),
         },
         "samples": samples,
         "unavailable": unavailable,
@@ -466,7 +665,9 @@ def _validate_destination(
 
 
 def _slug(value: str) -> str:
-    normalized = "".join(character.lower() if character.isalnum() else "-" for character in value)
+    normalized = "".join(
+        character.lower() if character.isalnum() else "-" for character in value
+    )
     normalized = "-".join(part for part in normalized.split("-") if part)
     digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
     return f"{normalized or 'class'}-{digest}"

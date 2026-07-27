@@ -12,9 +12,11 @@ import pytest  # type: ignore[reportMissingImports]
 
 from scripts.audit_stage_b_masks import main
 from src.data.stage_b_mask_audit import (
+    GalleryCandidate,
     audit_stage_b_splits,
     generate_stage_b_mask_audit,
 )
+from src.data.stage_b_mask_artifacts import _select_candidates
 
 
 def test_track_a_requirements_include_geometry_runtime() -> None:
@@ -161,16 +163,24 @@ def test_generate_audit_is_deterministic_and_read_only(tmp_path: Path) -> None:
     assert manifest["summary"]["classes"] == 2
     assert manifest["summary"]["previews"] == 4
     assert manifest["summary"]["unavailable"] == 0
+    assert manifest["selection"]["strategy"] == (
+        "balanced-diagnostics-with-unflagged-reservation"
+    )
+    assert manifest["selection"]["max_unflagged_reservation_per_class"] == 4
     assert {sample["category_name"] for sample in manifest["samples"]} == {
         "Pothole",
         "Patch",
     }
-    assert all(not Path(sample["preview"]).is_absolute() for sample in manifest["samples"])
+    assert all(
+        not Path(sample["preview"]).is_absolute() for sample in manifest["samples"]
+    )
     assert all(sample["preview"].endswith(".png") for sample in manifest["samples"])
     for sample in manifest["samples"]:
         preview = tmp_path / "audit_a" / sample["preview"]
         assert preview.is_file()
-        assert hashlib.sha256(preview.read_bytes()).hexdigest() == sample["preview_sha256"]
+        assert (
+            hashlib.sha256(preview.read_bytes()).hexdigest() == sample["preview_sha256"]
+        )
 
     summary = (tmp_path / "audit_a" / "summary.md").read_text(encoding="utf-8")
     assert "# Stage-B Instance-Mask Audit" in summary
@@ -180,7 +190,80 @@ def test_generate_audit_is_deterministic_and_read_only(tmp_path: Path) -> None:
     assert "[preview]" in summary
 
 
-def test_cli_publishes_expected_artifacts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_gallery_reserves_unflagged_candidates_and_balances_diagnostics() -> None:
+    report = {
+        "classes": [
+            {
+                "category_id": 0,
+                "category_name": "Pothole",
+            }
+        ]
+    }
+    candidates = [
+        *[
+            _gallery_candidate(
+                annotation_id,
+                codes=("exact_bbox_rectangle", "four_vertex_polygon"),
+            )
+            for annotation_id in range(1, 9)
+        ],
+        *[
+            _gallery_candidate(
+                annotation_id,
+                codes=("near_bbox_rectangle", "four_vertex_polygon"),
+            )
+            for annotation_id in range(9, 13)
+        ],
+        _gallery_candidate(13, codes=("self_intersecting_polygon",)),
+        _gallery_candidate(14, codes=("low_bbox_coverage",)),
+        _gallery_candidate(15, instances_in_image=131),
+        _gallery_candidate(16, split="train"),
+        _gallery_candidate(17, split="val"),
+        _gallery_candidate(18, split="test"),
+        _gallery_candidate(19, split="train"),
+        _gallery_candidate(20, split="val"),
+    ]
+
+    selected, unavailable = _select_candidates(
+        report,
+        list(reversed(candidates)),
+        samples_per_class=16,
+        seed=42,
+    )
+
+    assert unavailable == []
+    assert len(selected) == 16
+    assert len({candidate.annotation_id for candidate, _ in selected}) == 16
+    sample_kinds = [sample_kind for _, sample_kind in selected]
+    assert sample_kinds.count("unflagged_non_rectangular") == 4
+    assert {
+        candidate.split
+        for candidate, sample_kind in selected
+        if sample_kind == "unflagged_non_rectangular"
+    } == {"train", "val", "test"}
+    assert {
+        "exact_bbox_rectangle",
+        "near_bbox_rectangle",
+        "invalid_geometry",
+        "low_bbox_coverage",
+        "high_instance_image",
+    }.issubset(sample_kinds)
+
+    repeated, repeated_unavailable = _select_candidates(
+        report,
+        candidates,
+        samples_per_class=16,
+        seed=42,
+    )
+    assert repeated_unavailable == []
+    assert [
+        (candidate.annotation_id, sample_kind) for candidate, sample_kind in selected
+    ] == [(candidate.annotation_id, sample_kind) for candidate, sample_kind in repeated]
+
+
+def test_cli_publishes_expected_artifacts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     splits_dir = _write_stage_b_fixture(tmp_path / "splits")
     output_dir = tmp_path / "audit"
 
@@ -389,6 +472,38 @@ def _annotation(
     if source_name is not None:
         annotation["source_name"] = source_name
     return annotation
+
+
+def _gallery_candidate(
+    annotation_id: int,
+    *,
+    codes: tuple[str, ...] = (),
+    split: str = "train",
+    instances_in_image: int = 1,
+) -> GalleryCandidate:
+    return GalleryCandidate(
+        split=split,
+        category_id=0,
+        category_name="Pothole",
+        annotation_id=annotation_id,
+        image_id=annotation_id,
+        file_name=f"{annotation_id}.jpg",
+        image_width=20,
+        image_height=20,
+        annotation={
+            "id": annotation_id,
+            "image_id": annotation_id,
+            "category_id": 0,
+            "bbox": [1, 1, 10, 10],
+            "segmentation": [[1, 1, 11, 1, 8, 6, 11, 11, 1, 11]],
+            "area": 75,
+            "iscrowd": 0,
+        },
+        codes=codes,
+        coverage_ratio=0.75,
+        canonical_vertex_count=5,
+        instances_in_image=instances_in_image,
+    )
 
 
 def _tree_hashes(root: Path) -> dict[str, str]:
