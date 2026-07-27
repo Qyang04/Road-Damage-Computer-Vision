@@ -136,7 +136,9 @@ Generate review galleries containing:
 - near rectangles;
 - low-coverage masks;
 - high-instance images;
-- random samples from every split and class.
+- deterministic unflagged, non-four-vertex samples from every available split
+  and class, with four reserved per class when at least 12 previews are
+  requested and the candidate pool permits.
 
 This phase is read-only. It must not rewrite annotations or delete files.
 
