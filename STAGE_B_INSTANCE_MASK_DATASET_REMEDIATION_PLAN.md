@@ -420,37 +420,39 @@ The following actions will not solve the current problem:
 
 ## 6. Immediate Next Action
 
-The **Phase R1 read-only auditor is implemented** in:
+R1, provenance reconstruction, the initial R3 dry run, and the
+class-stratified RDD review have now been executed against the frozen Stage-B
+splits. The reviewed RDD policy is:
 
-- `src/data/stage_b_mask_audit.py`
-- `src/data/stage_b_mask_artifacts.py`
-- `scripts/audit_stage_b_masks.py`
-- `tests/test_stage_b_mask_audit.py`
+- reject RDD Pothole;
+- reject RDD Alligator Crack;
+- keep RDD Patch quarantined pending exhaustive review/reannotation.
 
-Run it on HPC from the repository root in an environment containing the project
-requirements:
+Record that policy as a new read-only, evidence-bound artifact:
 
 ```bash
-python scripts/audit_stage_b_masks.py \
+python scripts/record_stage_b_rdd_decision.py \
   --splits-dir data/splits \
-  --output-dir outputs/stage_b_mask_audit_stage_b_v1 \
-  --samples-per-class 12 \
-  --query-capacity 100
+  --quarantine-manifest \
+    outputs/stage_b_quarantine_dry_run_v1/quarantine_manifest.json \
+  --review-manifest \
+    outputs/stage_b_rdd_nonrect_review_v1/manifest.json \
+  --review-archive outputs/stage_b_rdd_nonrect_review_v1.tar.gz \
+  --review-archive-sha256 \
+    978eff6a456071680213a0b506aa7427de7a993723134a196540ae92ca4509e8 \
+  --output-dir outputs/stage_b_rdd_decision_v1
 ```
 
-The output directory must be new and outside `data/splits`. The command
-produces:
+This command verifies the frozen split hashes, the upstream R3 manifest hash,
+every selected preview hash, and the reviewed archive hash. It produces only
+`rdd_decision_manifest.json` and `summary.md`; it does not modify
+`data/splits`.
 
-1. `audit_report.json`;
-2. `summary.md`;
-3. `manifest.json`;
-4. deterministic per-class previews under `galleries/`;
-5. suspicious image and annotation IDs;
-6. no annotation rewrite, quarantine, deletion, or training.
-
-R1 is not complete until the real HPC report and galleries are reviewed.
-After that review, proceed to provenance reconstruction and quarantine one
-approved source/class decision at a time.
+After the RDD decision artifact passes, the next unresolved source is
+Pothole-Mix. Obtain its original semantic masks and conversion metadata, verify
+image/mask alignment, compare raw masks with converted polygons, and freeze the
+connected-component instance definition. Do not construct a filtered dataset
+or resume training before that decision.
 
 ## 7. Current Progress
 
@@ -460,9 +462,15 @@ approved source/class decision at a time.
 | Mask R-CNN integration | Engineering implementation and weak-label training/evaluation completed or in final evaluation |
 | MiT-B0–Mask2Former integration | Environment, backbone, model, data loading, overfit, full weak-label training, predictor, and evaluation completed |
 | Current dataset mask quality | Failed final Stage-B acceptance |
-| R1 audit implementation | Completed and verified locally; real HPC execution/review pending |
+| R1 mask audit | Completed on HPC: 3,466 images and 8,428 annotations; 2,599 exact rectangles, 770 near rectangles, and 131 invalid polygons |
+| R2 provenance | All 3,466 images and 8,428 annotations resolved; formal gate still blocked by incomplete source version/licence metadata |
+| R3 initial dry run | Completed: 2,074 Kaggle annotations rejected and 6,354 annotations quarantined |
+| RDD review | 36 class-stratified previews reviewed; RDD Pothole and Alligator Crack rejected at source/class level; Patch remains quarantined |
+| RDD decision recorder | Implemented and locally verified; HPC evidence artifact pending |
+| Pothole-Mix verification | Not started; 3,909 annotations remain quarantined |
+| Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Run R1 against the real HPC `data/splits` and review its evidence |
+| Next gate | Record the RDD decision artifact, then obtain and inspect original Pothole-Mix masks |
 
 ## 8. Final Success Condition
 
