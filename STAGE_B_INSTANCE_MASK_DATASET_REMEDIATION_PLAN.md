@@ -445,31 +445,56 @@ The reviewed evidence archive SHA-256 is:
 704f3f5d2b7d467dd4fd50d915ca398772fa6fee4bb4f1602cc33a28694a50ea
 ```
 
-The final taxonomy scope is now the three crack classes. The next action is a
-read-only, source-level comparison of all 391 selected crack pairs:
+The final taxonomy scope is now the three crack classes. The read-only,
+source-level comparison of all 391 selected crack pairs has now been completed
+and visually reviewed:
+
+- 391 crack pairs were compared and 625 Pothole pairs remained excluded;
+- the current seven-pixel conversion was accepted for these three classes;
+- each external contour after seven-pixel elliptical dilation and minimum-area
+  filtering is explicitly defined as one **proxy instance**;
+- this is semantic-mask-derived supervision, not human-labelled instance
+  identity;
+- five converted Alligator Crack masks exceed the 100-query capacity and must
+  be quarantined from the candidate dataset;
+- 51 pairs with dropped raw pixels remain review-flagged, but are not silently
+  rejected by this decision.
+
+The immediate action is to freeze that reviewed policy against the exact
+comparison evidence. First package the evidence without overwriting an existing
+archive, then pass its observed SHA-256 to the decision recorder:
 
 ```bash
-python scripts/compare_pothole_mix_crack_conversion.py \
-  --archive \
-    data/.pothole-mix-selected-download-TKH5nlxp/selected_bundle \
-  --archive-sha256 \
-    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
-  --audit-report \
-    outputs/pothole_mix_selected_audit_v1/audit_report.json \
-  --taxonomy-decision-manifest \
-    outputs/stage_b_taxonomy_decision_v1/taxonomy_decision_manifest.json \
-  --output-dir outputs/pothole_mix_crack_conversion_comparison_v1 \
-  --samples-per-class 12
+comparison_archive=outputs/pothole_mix_crack_conversion_comparison_v1.tar.gz
+
+test ! -e "$comparison_archive" || {
+  echo "ERROR: Archive already exists: $comparison_archive"
+  exit 1
+}
+
+tar -czf "$comparison_archive" \
+  -C outputs pothole_mix_crack_conversion_comparison_v1
+
+comparison_sha=$(
+  sha256sum "$comparison_archive" | awk '{print $1}'
+)
+
+python scripts/record_pothole_mix_conversion_decision.py \
+  --comparison-report \
+    outputs/pothole_mix_crack_conversion_comparison_v1/comparison_report.json \
+  --comparison-manifest \
+    outputs/pothole_mix_crack_conversion_comparison_v1/manifest.json \
+  --comparison-review-archive "$comparison_archive" \
+  --comparison-review-archive-sha256 "$comparison_sha" \
+  --accept-current-seven-pixel-conversion \
+  --accept-proxy-instance-rule \
+  --output-dir outputs/pothole_mix_conversion_policy_decision_v1
 ```
 
-This compares each raw semantic mask with the same contour conversion both
-without dilation and with the current seven-pixel dilation. It reports geometry
-and instance-count changes and creates a deterministic review gallery. It does
-not extract or rewrite the selected archive, change `data/splits`, accept any
-mask, or declare the dataset ready. After reviewing this evidence, the remaining
-gate is to validate class purity, freeze a defensible instance definition, and
-recover original source/split identity. Do not construct a filtered dataset or
-resume training before those decisions.
+This records the decision and the five capacity quarantines without extracting
+the archive, changing `data/splits`, building a dataset, or declaring training
+ready. Only after this evidence gate passes may a new, versioned three-class
+candidate dataset be constructed outside `data/splits`.
 
 ## 7. Current Progress
 
@@ -488,11 +513,12 @@ resume training before those decisions.
 | Pothole-Mix raw-mask audit | Completed on HPC and reviewed: integrity passed, but instance/class correctness remains unaccepted |
 | Final taxonomy scope | Frozen to Alligator Crack, Longitudinal Crack, and Transverse Crack; Pothole, Manhole, and Patch removed |
 | Taxonomy decision recorder | Completed on HPC: 5,155 rejected, 3,273 quarantined, and 1,072 newly changed to rejected |
-| Pothole-Mix conversion comparison | Implemented and locally verified; HPC evidence execution pending for all 391 selected crack pairs |
+| Pothole-Mix conversion comparison | Completed on HPC and reviewed for all 391 crack pairs; seven-pixel proxy conversion accepted |
+| Pothole-Mix conversion policy | Recorder implemented and locally verified; HPC evidence execution pending; five over-capacity Alligator pairs will be quarantined |
 | Pothole-Mix source/split provenance | Not started; the three crack classes remain quarantined and original split/source identity must be recovered |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Run and review the 391-pair conversion comparison, then validate crack-mask class purity and freeze the instance definition |
+| Next gate | Record the evidence-bound proxy-instance policy; then build a separate versioned candidate dataset without touching `data/splits` |
 
 ## 8. Final Success Condition
 
