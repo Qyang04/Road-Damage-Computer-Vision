@@ -235,20 +235,24 @@ methodology. It must not be chosen merely to improve metrics or fit the current
 
 **Purpose:** Train only classes supported by genuine instance masks.
 
-Current six-class assessment:
+The final taxonomy scope is now frozen to three crack classes, in this order:
 
-| Class | Current support | Required decision |
+1. `Alligator Crack`
+2. `Longitudinal Crack`
+3. `Transverse Crack`
+
+This is a scope decision, not an assertion that R4 has passed. Each retained
+class must still pass the mask-method and support requirements below before
+training data is constructed.
+
+| Class | Current support | Decision |
 |---|---|---|
-| Pothole | Mixed across Kaggle, RDD, and Pothole-Mix | Retain only verified pixel masks or acquire a clean replacement source. |
-| Manhole | Kaggle-only in the current pipeline | Acquire genuine instance masks or remove from the instance-segmentation taxonomy. |
-| Alligator Crack | Mixed RDD and Pothole-Mix | Retain only verified masks after the connected-component policy is frozen. |
-| Patch | RDD-only in the current pipeline | Acquire/reannotate genuine masks or remove from the taxonomy. |
-| Longitudinal Crack | Pothole-Mix-only | Verify instance definition and obtain enough independent examples. |
-| Transverse Crack | Pothole-Mix-only | Verify instance definition and obtain enough independent examples. |
-
-If genuine Manhole and Patch masks cannot be obtained, the scientifically
-honest decision is to remove those classes temporarily. Invalid masks must not
-be retained merely to preserve a six-class claim.
+| Pothole | No currently accepted instance-mask source | Removed from the final taxonomy. The 625 selected Pothole pairs remain preserved as rejected evidence, not training data. |
+| Manhole | Kaggle-only bbox-derived masks | Removed from the final taxonomy. |
+| Alligator Crack | Pothole-Mix remains under review; RDD rejected | Retained in scope, conditional on a frozen instance definition and valid masks. |
+| Patch | RDD-only mixed/coarse masks | Removed from the final taxonomy. |
+| Longitudinal Crack | Pothole-Mix-only, 50 selected pairs | Retained in scope, conditional on class-purity review and adequate independent support. |
+| Transverse Crack | Pothole-Mix-only, 305 selected pairs | Retained in scope, conditional on class-purity review and adequate independent support. |
 
 Class-support requirements must be frozen before training. Rare classes must
 either receive more independently annotated examples or have their statistical
@@ -421,41 +425,49 @@ The following actions will not solve the current problem:
 ## 6. Immediate Next Action
 
 R1, provenance reconstruction, the initial R3 dry run, the class-stratified
-RDD review, and the evidence-bound RDD decision have now been executed against
-the frozen Stage-B splits. The resulting RDD/Kaggle disposition is:
+RDD review, the evidence-bound RDD decision, and the Pothole-Mix raw audit have
+now been executed against the frozen Stage-B evidence. The Pothole-Mix audit
+verified:
 
-- 4,083 annotations rejected;
-- 4,345 annotations remain quarantined;
-- RDD Pothole and Alligator Crack rejected;
-- RDD Patch remains quarantined pending exhaustive review/reannotation.
+- all 1,016 selected image-mask pairs are readable and dimension-aligned;
+- 980 filename-exact pairs and 36 Pothole alias pairs;
+- 36 Alligator Crack, 50 Longitudinal Crack, 625 Pothole, and 305
+  Transverse Crack pairs;
+- genuine pixel masks, but no instance identities;
+- 31 of 36 Alligator masks above the 100-component query capacity;
+- sampled class-purity, missing-target, and Pothole-alias alignment failures.
 
-The manually selected Pothole-Mix ZIP is now the next read-only gate. Its
-SHA-256 is verified, its archive structure is safe, and all 1,016 image/mask
-pairs are recoverable: 980 exact pairs plus 36 Pothole pairs using the explicit
-` (2) (1)` image-stem alias rule.
+The reviewed evidence archive SHA-256 is:
 
-Run the ZIP-native source audit without extracting the archive:
-
-```bash
-python scripts/audit_pothole_mix_selected_archive.py \
-  --archive \
-    data/.pothole-mix-selected-download-TKH5nlxp/selected_bundle \
-  --archive-sha256 \
-    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
-  --output-dir outputs/pothole_mix_selected_audit_v1 \
-  --samples-per-class 12
+```text
+704f3f5d2b7d467dd4fd50d915ca398772fa6fee4bb4f1602cc33a28694a50ea
 ```
 
-This command decodes every pair directly from ZIP bytes, verifies raw
-dimensions and mask integrity, counts raw connected components, and renders
-deterministic per-class overlays. It produces only evidence under `outputs/`;
-it does not extract the ZIP or modify `data/splits`.
+The final taxonomy scope is now the three crack classes. Record that decision
+without changing `data/splits`:
 
-After reviewing these raw overlays, compare acceptable masks against the
-current connected-component extraction and seven-pixel dilation. The full
-original Pothole-Mix folder is still required later to recover original
-source-dataset and train/validation/test identity. Do not construct a filtered
-dataset or resume training before those decisions.
+```bash
+python scripts/record_stage_b_taxonomy_decision.py \
+  --splits-dir data/splits \
+  --rdd-decision-manifest \
+    outputs/stage_b_rdd_decision_v1/rdd_decision_manifest.json \
+  --pothole-mix-audit-report \
+    outputs/pothole_mix_selected_audit_v1/audit_report.json \
+  --pothole-mix-review-manifest \
+    outputs/pothole_mix_selected_audit_v1/manifest.json \
+  --pothole-mix-review-archive \
+    outputs/pothole_mix_selected_audit_v1.tar.gz \
+  --pothole-mix-review-archive-sha256 \
+    704f3f5d2b7d467dd4fd50d915ca398772fa6fee4bb4f1602cc33a28694a50ea \
+  --output-dir outputs/stage_b_taxonomy_decision_v1
+```
+
+This records Pothole, Manhole, and Patch as outside the final taxonomy while
+leaving the active six-class evidence dataset unchanged. The next gate remains
+the three crack classes: validate class purity, compare acceptable raw masks
+against conversion and dilation, freeze a defensible instance definition, and
+recover original source/split identity. Do not construct a filtered dataset or
+resume training before those decisions.
 
 ## 7. Current Progress
 
@@ -471,11 +483,13 @@ dataset or resume training before those decisions.
 | RDD review | 36 class-stratified previews reviewed; RDD Pothole and Alligator Crack rejected at source/class level; Patch remains quarantined |
 | RDD decision | Completed on HPC: 4,083 rejected, 4,345 quarantined, and 2,009 RDD annotations newly rejected; evidence archive preserved |
 | Pothole-Mix selected archive | Downloaded and SHA-verified; 1,016 recoverable pairs across four classes, including 36 deterministic Pothole aliases |
-| Pothole-Mix raw-mask auditor | Implemented and locally verified; HPC execution and visual review pending |
-| Pothole-Mix conversion/provenance | Not started; 3,909 current annotations remain quarantined and original split/source identity must be recovered |
+| Pothole-Mix raw-mask audit | Completed on HPC and reviewed: integrity passed, but instance/class correctness remains unaccepted |
+| Final taxonomy scope | Frozen to Alligator Crack, Longitudinal Crack, and Transverse Crack; Pothole, Manhole, and Patch removed |
+| Taxonomy decision recorder | Implemented and locally verified; HPC evidence execution pending |
+| Pothole-Mix conversion/provenance | Not started; the three crack classes remain quarantined and original split/source identity must be recovered |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Run and visually review the ZIP-native Pothole-Mix raw-mask audit |
+| Next gate | Record the three-class taxonomy decision, then validate crack-mask class purity and instance definition |
 
 ## 8. Final Success Condition
 
