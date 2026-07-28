@@ -425,9 +425,11 @@ The following actions will not solve the current problem:
 ## 6. Immediate Next Action
 
 R1, provenance reconstruction, the initial R3 dry run, the class-stratified
-RDD review, the evidence-bound RDD decision, and the Pothole-Mix raw audit have
-now been executed against the frozen Stage-B evidence. The Pothole-Mix audit
-verified:
+RDD review, the evidence-bound RDD decision, the Pothole-Mix raw audit, and the
+three-class taxonomy decision have now been executed against the frozen
+Stage-B evidence. The taxonomy decision recorded 5,155 rejected annotations,
+3,273 quarantined annotations, and 1,072 annotations newly changed to rejected.
+The Pothole-Mix audit verified:
 
 - all 1,016 selected image-mask pairs are readable and dimension-aligned;
 - 980 filename-exact pairs and 36 Pothole alias pairs;
@@ -443,29 +445,29 @@ The reviewed evidence archive SHA-256 is:
 704f3f5d2b7d467dd4fd50d915ca398772fa6fee4bb4f1602cc33a28694a50ea
 ```
 
-The final taxonomy scope is now the three crack classes. Record that decision
-without changing `data/splits`:
+The final taxonomy scope is now the three crack classes. The next action is a
+read-only, source-level comparison of all 391 selected crack pairs:
 
 ```bash
-python scripts/record_stage_b_taxonomy_decision.py \
-  --splits-dir data/splits \
-  --rdd-decision-manifest \
-    outputs/stage_b_rdd_decision_v1/rdd_decision_manifest.json \
-  --pothole-mix-audit-report \
+python scripts/compare_pothole_mix_crack_conversion.py \
+  --archive \
+    data/.pothole-mix-selected-download-TKH5nlxp/selected_bundle \
+  --archive-sha256 \
+    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
+  --audit-report \
     outputs/pothole_mix_selected_audit_v1/audit_report.json \
-  --pothole-mix-review-manifest \
-    outputs/pothole_mix_selected_audit_v1/manifest.json \
-  --pothole-mix-review-archive \
-    outputs/pothole_mix_selected_audit_v1.tar.gz \
-  --pothole-mix-review-archive-sha256 \
-    704f3f5d2b7d467dd4fd50d915ca398772fa6fee4bb4f1602cc33a28694a50ea \
-  --output-dir outputs/stage_b_taxonomy_decision_v1
+  --taxonomy-decision-manifest \
+    outputs/stage_b_taxonomy_decision_v1/taxonomy_decision_manifest.json \
+  --output-dir outputs/pothole_mix_crack_conversion_comparison_v1 \
+  --samples-per-class 12
 ```
 
-This records Pothole, Manhole, and Patch as outside the final taxonomy while
-leaving the active six-class evidence dataset unchanged. The next gate remains
-the three crack classes: validate class purity, compare acceptable raw masks
-against conversion and dilation, freeze a defensible instance definition, and
+This compares each raw semantic mask with the same contour conversion both
+without dilation and with the current seven-pixel dilation. It reports geometry
+and instance-count changes and creates a deterministic review gallery. It does
+not extract or rewrite the selected archive, change `data/splits`, accept any
+mask, or declare the dataset ready. After reviewing this evidence, the remaining
+gate is to validate class purity, freeze a defensible instance definition, and
 recover original source/split identity. Do not construct a filtered dataset or
 resume training before those decisions.
 
@@ -485,11 +487,12 @@ resume training before those decisions.
 | Pothole-Mix selected archive | Downloaded and SHA-verified; 1,016 recoverable pairs across four classes, including 36 deterministic Pothole aliases |
 | Pothole-Mix raw-mask audit | Completed on HPC and reviewed: integrity passed, but instance/class correctness remains unaccepted |
 | Final taxonomy scope | Frozen to Alligator Crack, Longitudinal Crack, and Transverse Crack; Pothole, Manhole, and Patch removed |
-| Taxonomy decision recorder | Implemented and locally verified; HPC evidence execution pending |
-| Pothole-Mix conversion/provenance | Not started; the three crack classes remain quarantined and original split/source identity must be recovered |
+| Taxonomy decision recorder | Completed on HPC: 5,155 rejected, 3,273 quarantined, and 1,072 newly changed to rejected |
+| Pothole-Mix conversion comparison | Implemented and locally verified; HPC evidence execution pending for all 391 selected crack pairs |
+| Pothole-Mix source/split provenance | Not started; the three crack classes remain quarantined and original split/source identity must be recovered |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Record the three-class taxonomy decision, then validate crack-mask class purity and instance definition |
+| Next gate | Run and review the 391-pair conversion comparison, then validate crack-mask class purity and freeze the instance definition |
 
 ## 8. Final Success Condition
 
