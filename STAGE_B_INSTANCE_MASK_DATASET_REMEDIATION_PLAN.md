@@ -534,34 +534,67 @@ Crack has no validation support:
 | Longitudinal Crack | 38 | 7 | 5 |
 | Transverse Crack | 224 | 42 | 39 |
 
-A blind random re-split is also blocked. Exact provenance does not rule out
-near-identical road frames, and the existing generic splitter only checks image
-IDs. The next action is therefore a read-only perceptual-duplicate candidate
-audit:
+A blind random re-split was also blocked because exact provenance alone does
+not rule out near-identical road frames. The read-only perceptual-duplicate
+candidate audit has now completed:
+
+```text
+candidate images: 386
+exact duplicate image groups: 0
+perceptual near-duplicate candidate pairs: 3
+cross-split perceptual candidate pairs: 1
+split audit report sha256:
+  42894ceb3cfce1fefa4a72bde91385321fee3ecd1712e6a6fb5330560f132a81
+split audit evidence archive sha256:
+  307d0466c8efe31ef183df52d8428b8a093bd87f70010d65ce954cdfdc85c62f
+```
+
+All three candidate pairs were visually reviewed as genuine same-scene pairs.
+The following scene groups are frozen and must remain within one final split:
+
+- Longitudinal Crack: `096` and `097`;
+- Transverse Crack: `154` and `521`;
+- Transverse Crack: `248` and `252`.
+
+The evidence-bound three-class constructor is now implemented. It creates a new
+versioned dataset, applies a deterministic class-stratified 70/15/15 group-aware
+split, regenerates COCO and YOLO inputs from the accepted proxy-instance rule,
+validates their class mappings, records hashes and provenance, and leaves
+`data/splits` unchanged:
 
 ```bash
-python scripts/audit_pothole_mix_candidate_splits.py \
+python scripts/build_pothole_mix_three_class_dataset.py \
   --selected-archive \
     data/raw/pothole_mix_selected_v1/selected_bundle.zip \
   --selected-archive-sha256 \
     78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
+  --conversion-policy \
+    outputs/pothole_mix_conversion_policy_decision_v1/conversion_policy_decision_manifest.json \
+  --conversion-policy-sha256 \
+    5b444d98a6de96d7a3bdc41523130e1d4e495f66e696add6b2b3092566bfc4c4 \
   --provenance-report \
     outputs/pothole_mix_candidate_provenance_v1/provenance_report.json \
   --provenance-report-sha256 \
     2ad843e56e0cb61f955b1fd0e424a2790867a4383159982a932eb8e510f6014b \
-  --hamming-threshold 5 \
-  --max-previews 100 \
-  --output-dir outputs/pothole_mix_candidate_split_audit_v1
+  --split-audit-report \
+    outputs/pothole_mix_candidate_split_audit_v1/split_audit_report.json \
+  --split-audit-report-sha256 \
+    42894ceb3cfce1fefa4a72bde91385321fee3ecd1712e6a6fb5330560f132a81 \
+  --scene-policy \
+    src/data/policies/stage_b_three_class_scene_groups_v1.json \
+  --scene-policy-sha256 \
+    8af1c5269a2615cc7782f04986d7c0a81216cb01892470f34c95fb3c949148ac \
+  --project-config config.yaml \
+  --project-config-sha256 \
+    c8aefdc903d6d6aa965722f32ff3767b0f5e97642ac57467f6233c55a0c000a0 \
+  --output-dir data/stage_b_three_class_v1
 ```
 
-The perceptual hashes produce review candidates only. They do not automatically
-drop samples or assign duplicate groups. Every flagged pair must be reviewed
-before stable scene-family groups and a deterministic group-aware split can be
-frozen. The audit deliberately keeps original-split reuse set to **NO** even
-when every class has non-zero split support; support coverage is reported as a
-separate diagnostic and is not evidence that leakage risks have been cleared.
-The selected archive and provenance report are re-hashed immediately before the
-atomic evidence directory is published.
+The constructor re-hashes every evidence input, validates every selected ZIP
+member against its frozen SHA-256, builds through a sibling staging directory,
+and publishes only after all checks pass. Its output intentionally remains
+marked **training ready: NO** until the final ground-truth overlays are reviewed
+and the controlled-overfit gate passes.
 
 ## 7. Current Progress
 
@@ -585,10 +618,11 @@ atomic evidence directory is published.
 | Colab remediation handoff | Restored and SHA-verified from evidence archive `e6864595...a63719` |
 | Original Pothole-Mix source | Downloaded in Colab and structurally verified; exact archive identity frozen as `7b95ff42...8d74e` |
 | Pothole-Mix source/split provenance | Passed in Colab: 386/386 candidates resolved uniquely, with zero ambiguous or unresolved records |
-| Candidate split feasibility | Original split rejected because Alligator has zero validation support; read-only perceptual-duplicate audit implemented, Colab execution pending |
-| Final Stage-B construction/retraining | Not started and intentionally blocked |
+| Candidate split feasibility | Completed: zero exact duplicate groups and three visually confirmed same-scene pairs frozen into leakage-safe groups |
+| Final Stage-B constructor | Implemented and locally verified; Colab execution against the 386-candidate evidence chain is pending |
+| Final Stage-B construction/retraining | Construction can now run; final overlays and controlled overfit still gate fresh full retraining |
 | Final scientific model comparison | Blocked |
-| Next gate | Run and review the perceptual-duplicate candidate audit; then freeze scene-family groups before any dataset construction |
+| Next gate | Construct `data/stage_b_three_class_v1`, review its final ground-truth overlays, then run controlled overfit |
 
 ## 8. Final Success Condition
 
