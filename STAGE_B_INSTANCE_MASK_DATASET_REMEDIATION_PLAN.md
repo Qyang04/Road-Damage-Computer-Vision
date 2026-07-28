@@ -460,41 +460,55 @@ and visually reviewed:
 - 51 pairs with dropped raw pixels remain review-flagged, but are not silently
   rejected by this decision.
 
-The immediate action is to freeze that reviewed policy against the exact
-comparison evidence. First package the evidence without overwriting an existing
-archive, then pass its observed SHA-256 to the decision recorder:
+That policy has now been frozen against the exact reviewed evidence:
 
-```bash
-comparison_archive=outputs/pothole_mix_crack_conversion_comparison_v1.tar.gz
+- 386 crack pairs are candidates;
+- five Alligator Crack pairs are quarantined above the 100-query capacity;
+- 51 candidates retain a dropped-raw-pixel review flag;
+- no dataset was constructed or changed;
+- the training-ready gate remains closed.
 
-test ! -e "$comparison_archive" || {
-  echo "ERROR: Archive already exists: $comparison_archive"
-  exit 1
-}
+The complete original Pothole-Mix archive is now also frozen as evidence:
 
-tar -czf "$comparison_archive" \
-  -C outputs pothole_mix_crack_conversion_comparison_v1
-
-comparison_sha=$(
-  sha256sum "$comparison_archive" | awk '{print $1}'
-)
-
-python scripts/record_pothole_mix_conversion_decision.py \
-  --comparison-report \
-    outputs/pothole_mix_crack_conversion_comparison_v1/comparison_report.json \
-  --comparison-manifest \
-    outputs/pothole_mix_crack_conversion_comparison_v1/manifest.json \
-  --comparison-review-archive "$comparison_archive" \
-  --comparison-review-archive-sha256 "$comparison_sha" \
-  --accept-current-seven-pixel-conversion \
-  --accept-proxy-instance-rule \
-  --output-dir outputs/pothole_mix_conversion_policy_decision_v1
+```text
+bytes: 3556279570
+sha256: 7b95ff42fcd00db1136bb6e1f8b81a9d436e489409655cdfff698fd5b988d74e
+members: 8739
+files: 8681
+splits: testing, training, validation
+subdatasets: cnr-road-dataset, crack500, cracks-and-potholes-in-road,
+             edmcrack600, gaps384, pothole600
 ```
 
-This records the decision and the five capacity quarantines without extracting
-the archive, changing `data/splits`, building a dataset, or declaring training
-ready. Only after this evidence gate passes may a new, versioned three-class
-candidate dataset be constructed outside `data/splits`.
+The selected archive does not retain these original identities. The immediate
+action is therefore exact image-plus-mask hash reconstruction against the
+complete original archive:
+
+```bash
+python scripts/reconstruct_pothole_mix_candidate_provenance.py \
+  --selected-archive \
+    data/raw/pothole_mix_selected_v1/selected_bundle.zip \
+  --selected-archive-sha256 \
+    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
+  --original-archive \
+    data/raw/pothole_mix_original_v1/original_bundle.zip \
+  --original-archive-sha256 \
+    7b95ff42fcd00db1136bb6e1f8b81a9d436e489409655cdfff698fd5b988d74e \
+  --selected-audit-report \
+    outputs/pothole_mix_selected_audit_v1/audit_report.json \
+  --comparison-report \
+    outputs/pothole_mix_crack_conversion_comparison_v1/comparison_report.json \
+  --conversion-policy-manifest \
+    outputs/pothole_mix_conversion_policy_decision_v1/conversion_policy_decision_manifest.json \
+  --conversion-policy-manifest-sha256 \
+    5b444d98a6de96d7a3bdc41523130e1d4e495f66e696add6b2b3092566bfc4c4 \
+  --output-dir outputs/pothole_mix_candidate_provenance_v1
+```
+
+A candidate resolves only when exact image SHA-256 and exact mask SHA-256
+identify one original split/subdataset pair. Filename-only matches are not
+accepted. Duplicate exact pairs remain ambiguous and missing exact pairs remain
+unresolved. Neither archive is extracted or rewritten.
 
 ## 7. Current Progress
 
@@ -514,11 +528,13 @@ candidate dataset be constructed outside `data/splits`.
 | Final taxonomy scope | Frozen to Alligator Crack, Longitudinal Crack, and Transverse Crack; Pothole, Manhole, and Patch removed |
 | Taxonomy decision recorder | Completed on HPC: 5,155 rejected, 3,273 quarantined, and 1,072 newly changed to rejected |
 | Pothole-Mix conversion comparison | Completed on HPC and reviewed for all 391 crack pairs; seven-pixel proxy conversion accepted |
-| Pothole-Mix conversion policy | Recorder implemented and locally verified; HPC evidence execution pending; five over-capacity Alligator pairs will be quarantined |
-| Pothole-Mix source/split provenance | Not started; the three crack classes remain quarantined and original split/source identity must be recovered |
+| Pothole-Mix conversion policy | Completed: 386 candidates, five over-capacity Alligator pairs quarantined, and 51 dropped-pixel flags preserved |
+| Colab remediation handoff | Restored and SHA-verified from evidence archive `e6864595...a63719` |
+| Original Pothole-Mix source | Downloaded in Colab and structurally verified; exact archive identity frozen as `7b95ff42...8d74e` |
+| Pothole-Mix source/split provenance | Exact image-plus-mask matcher implemented and locally verified; full Colab execution pending |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Record the evidence-bound proxy-instance policy; then build a separate versioned candidate dataset without touching `data/splits` |
+| Next gate | Run exact provenance reconstruction in Colab; resolve or quarantine every ambiguous/unresolved candidate before dataset construction |
 
 ## 8. Final Success Condition
 
