@@ -510,6 +510,59 @@ identify one original split/subdataset pair. Filename-only matches are not
 accepted. Duplicate exact pairs remain ambiguous and missing exact pairs remain
 unresolved. Neither archive is extracted or rewritten.
 
+The Colab execution passed completely:
+
+```text
+candidate pairs: 386
+resolved: 386
+ambiguous: 0
+unresolved: 0
+unique selected pairs: 386
+unique original pairs: 386
+provenance report sha256:
+  2ad843e56e0cb61f955b1fd0e424a2790867a4383159982a932eb8e510f6014b
+provenance evidence archive sha256:
+  3b54c596ca6cb78813808de694a3a57dd880baba42ff0830ac24961a900325d2
+```
+
+The recovered original split cannot be reused unchanged because Alligator
+Crack has no validation support:
+
+| Class | Original training | Original validation | Original testing |
+|---|---:|---:|---:|
+| Alligator Crack | 7 | 0 | 24 |
+| Longitudinal Crack | 38 | 7 | 5 |
+| Transverse Crack | 224 | 42 | 39 |
+
+A blind random re-split is also blocked. Exact provenance does not rule out
+near-identical road frames, and the existing generic splitter only checks image
+IDs. The next action is therefore a read-only perceptual-duplicate candidate
+audit:
+
+```bash
+python scripts/audit_pothole_mix_candidate_splits.py \
+  --selected-archive \
+    data/raw/pothole_mix_selected_v1/selected_bundle.zip \
+  --selected-archive-sha256 \
+    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
+  --provenance-report \
+    outputs/pothole_mix_candidate_provenance_v1/provenance_report.json \
+  --provenance-report-sha256 \
+    2ad843e56e0cb61f955b1fd0e424a2790867a4383159982a932eb8e510f6014b \
+  --hamming-threshold 5 \
+  --max-previews 100 \
+  --output-dir outputs/pothole_mix_candidate_split_audit_v1
+```
+
+The perceptual hashes produce review candidates only. They do not automatically
+drop samples or assign duplicate groups. Every flagged pair must be reviewed
+before stable scene-family groups and a deterministic group-aware split can be
+frozen. The audit deliberately keeps original-split reuse set to **NO** even
+when every class has non-zero split support; support coverage is reported as a
+separate diagnostic and is not evidence that leakage risks have been cleared.
+The selected archive and provenance report are re-hashed immediately before the
+atomic evidence directory is published.
+
 ## 7. Current Progress
 
 | Area | Status |
@@ -531,10 +584,11 @@ unresolved. Neither archive is extracted or rewritten.
 | Pothole-Mix conversion policy | Completed: 386 candidates, five over-capacity Alligator pairs quarantined, and 51 dropped-pixel flags preserved |
 | Colab remediation handoff | Restored and SHA-verified from evidence archive `e6864595...a63719` |
 | Original Pothole-Mix source | Downloaded in Colab and structurally verified; exact archive identity frozen as `7b95ff42...8d74e` |
-| Pothole-Mix source/split provenance | Exact image-plus-mask matcher implemented and locally verified; full Colab execution pending |
+| Pothole-Mix source/split provenance | Passed in Colab: 386/386 candidates resolved uniquely, with zero ambiguous or unresolved records |
+| Candidate split feasibility | Original split rejected because Alligator has zero validation support; read-only perceptual-duplicate audit implemented, Colab execution pending |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Run exact provenance reconstruction in Colab; resolve or quarantine every ambiguous/unresolved candidate before dataset construction |
+| Next gate | Run and review the perceptual-duplicate candidate audit; then freeze scene-family groups before any dataset construction |
 
 ## 8. Final Success Condition
 
