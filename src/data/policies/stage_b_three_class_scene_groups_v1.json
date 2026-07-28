@@ -1,0 +1,51 @@
+{
+  "mode": "frozen_pothole_mix_scene_group_decision",
+  "scene_groups": [
+    {
+      "canonical_class": "Longitudinal Crack",
+      "canonical_stems": [
+        "096",
+        "097"
+      ],
+      "decision": "same_scene_keep_in_one_split",
+      "group_id": "longitudinal-edm-096-097"
+    },
+    {
+      "canonical_class": "Transverse Crack",
+      "canonical_stems": [
+        "154",
+        "521"
+      ],
+      "decision": "same_scene_keep_in_one_split",
+      "group_id": "transverse-edm-154-521"
+    },
+    {
+      "canonical_class": "Transverse Crack",
+      "canonical_stems": [
+        "248",
+        "252"
+      ],
+      "decision": "same_scene_keep_in_one_split",
+      "group_id": "transverse-edm-248-252"
+    }
+  ],
+  "schema_version": "1.0",
+  "split_audit_report_sha256": "42894ceb3cfce1fefa4a72bde91385321fee3ecd1712e6a6fb5330560f132a81",
+  "summary": {
+    "all_near_duplicate_pairs_resolved": true,
+    "scene_groups": 3,
+    "training_dataset_ready": false
+  },
+  "taxonomy": {
+    "class_ids": {
+      "Alligator Crack": 0,
+      "Longitudinal Crack": 1,
+      "Transverse Crack": 2
+    },
+    "class_order": [
+      "Alligator Crack",
+      "Longitudinal Crack",
+      "Transverse Crack"
+    ]
+  }
+}
