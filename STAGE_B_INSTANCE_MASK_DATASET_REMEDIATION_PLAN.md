@@ -420,39 +420,42 @@ The following actions will not solve the current problem:
 
 ## 6. Immediate Next Action
 
-R1, provenance reconstruction, the initial R3 dry run, and the
-class-stratified RDD review have now been executed against the frozen Stage-B
-splits. The reviewed RDD policy is:
+R1, provenance reconstruction, the initial R3 dry run, the class-stratified
+RDD review, and the evidence-bound RDD decision have now been executed against
+the frozen Stage-B splits. The resulting RDD/Kaggle disposition is:
 
-- reject RDD Pothole;
-- reject RDD Alligator Crack;
-- keep RDD Patch quarantined pending exhaustive review/reannotation.
+- 4,083 annotations rejected;
+- 4,345 annotations remain quarantined;
+- RDD Pothole and Alligator Crack rejected;
+- RDD Patch remains quarantined pending exhaustive review/reannotation.
 
-Record that policy as a new read-only, evidence-bound artifact:
+The manually selected Pothole-Mix ZIP is now the next read-only gate. Its
+SHA-256 is verified, its archive structure is safe, and all 1,016 image/mask
+pairs are recoverable: 980 exact pairs plus 36 Pothole pairs using the explicit
+` (2) (1)` image-stem alias rule.
+
+Run the ZIP-native source audit without extracting the archive:
 
 ```bash
-python scripts/record_stage_b_rdd_decision.py \
-  --splits-dir data/splits \
-  --quarantine-manifest \
-    outputs/stage_b_quarantine_dry_run_v1/quarantine_manifest.json \
-  --review-manifest \
-    outputs/stage_b_rdd_nonrect_review_v1/manifest.json \
-  --review-archive outputs/stage_b_rdd_nonrect_review_v1.tar.gz \
-  --review-archive-sha256 \
-    978eff6a456071680213a0b506aa7427de7a993723134a196540ae92ca4509e8 \
-  --output-dir outputs/stage_b_rdd_decision_v1
+python scripts/audit_pothole_mix_selected_archive.py \
+  --archive \
+    data/.pothole-mix-selected-download-TKH5nlxp/selected_bundle \
+  --archive-sha256 \
+    78459b935e031f5a5a1e5d82f3c02b23be3c762ea01837ae5785e3ac259cd304 \
+  --output-dir outputs/pothole_mix_selected_audit_v1 \
+  --samples-per-class 12
 ```
 
-This command verifies the frozen split hashes, the upstream R3 manifest hash,
-every selected preview hash, and the reviewed archive hash. It produces only
-`rdd_decision_manifest.json` and `summary.md`; it does not modify
-`data/splits`.
+This command decodes every pair directly from ZIP bytes, verifies raw
+dimensions and mask integrity, counts raw connected components, and renders
+deterministic per-class overlays. It produces only evidence under `outputs/`;
+it does not extract the ZIP or modify `data/splits`.
 
-After the RDD decision artifact passes, the next unresolved source is
-Pothole-Mix. Obtain its original semantic masks and conversion metadata, verify
-image/mask alignment, compare raw masks with converted polygons, and freeze the
-connected-component instance definition. Do not construct a filtered dataset
-or resume training before that decision.
+After reviewing these raw overlays, compare acceptable masks against the
+current connected-component extraction and seven-pixel dilation. The full
+original Pothole-Mix folder is still required later to recover original
+source-dataset and train/validation/test identity. Do not construct a filtered
+dataset or resume training before those decisions.
 
 ## 7. Current Progress
 
@@ -466,11 +469,13 @@ or resume training before that decision.
 | R2 provenance | All 3,466 images and 8,428 annotations resolved; formal gate still blocked by incomplete source version/licence metadata |
 | R3 initial dry run | Completed: 2,074 Kaggle annotations rejected and 6,354 annotations quarantined |
 | RDD review | 36 class-stratified previews reviewed; RDD Pothole and Alligator Crack rejected at source/class level; Patch remains quarantined |
-| RDD decision recorder | Implemented and locally verified; HPC evidence artifact pending |
-| Pothole-Mix verification | Not started; 3,909 annotations remain quarantined |
+| RDD decision | Completed on HPC: 4,083 rejected, 4,345 quarantined, and 2,009 RDD annotations newly rejected; evidence archive preserved |
+| Pothole-Mix selected archive | Downloaded and SHA-verified; 1,016 recoverable pairs across four classes, including 36 deterministic Pothole aliases |
+| Pothole-Mix raw-mask auditor | Implemented and locally verified; HPC execution and visual review pending |
+| Pothole-Mix conversion/provenance | Not started; 3,909 current annotations remain quarantined and original split/source identity must be recovered |
 | Final Stage-B construction/retraining | Not started and intentionally blocked |
 | Final scientific model comparison | Blocked |
-| Next gate | Record the RDD decision artifact, then obtain and inspect original Pothole-Mix masks |
+| Next gate | Run and visually review the ZIP-native Pothole-Mix raw-mask audit |
 
 ## 8. Final Success Condition
 
