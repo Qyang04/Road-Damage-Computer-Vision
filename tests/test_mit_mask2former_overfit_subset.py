@@ -86,6 +86,36 @@ def _write_source(
     )
 
 
+def _write_dense_three_class_source(path: Path) -> tuple[str, ...]:
+    classes = (
+        "Alligator Crack",
+        "Longitudinal Crack",
+        "Transverse Crack",
+    )
+    payload = _source_coco(image_count=26, classes=classes)
+    annotations = list(payload["annotations"])
+    next_annotation_id = max(
+        int(annotation["id"]) for annotation in annotations
+    ) + 1
+    for image_id, extra_instances in ((1, 29), (5, 21), (3, 9)):
+        template = next(
+            annotation
+            for annotation in annotations
+            if annotation["image_id"] == image_id
+        )
+        for _ in range(extra_instances):
+            annotations.append(
+                {
+                    **template,
+                    "id": next_annotation_id,
+                }
+            )
+            next_annotation_id += 1
+    payload["annotations"] = annotations
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return classes
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -118,6 +148,10 @@ def test_create_overfit_subset_is_deterministic_and_auditable(tmp_path: Path) ->
     assert len(report["selected_image_ids"]) == 20
     assert len(set(report["selected_image_ids"])) == 20
     assert set(report["category_instances"]) == set(ROAD_DAMAGE_CLASSES)
+    assert set(report["category_images"]) == set(ROAD_DAMAGE_CLASSES)
+    assert set(report["class_image_targets"]) == set(ROAD_DAMAGE_CLASSES)
+    assert report["selection_policy"] == "class_balanced_low_density"
+    assert report["class_balance_passed"] is True
     assert all(report["category_instances"][name] >= 1 for name in ROAD_DAMAGE_CLASSES)
     assert [image["id"] for image in payload["images"]] == sorted(
         report["selected_image_ids"]
@@ -130,6 +164,103 @@ def test_create_overfit_subset_is_deterministic_and_auditable(tmp_path: Path) ->
         ROAD_DAMAGE_CLASSES
     )
     assert json.loads(manifest.read_text(encoding="utf-8")) == report
+
+
+def test_subset_balances_class_images_and_avoids_dense_candidates(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "annotations.json"
+    classes = _write_dense_three_class_source(source)
+
+    report = create_overfit_subset(
+        source,
+        tmp_path / "subset.json",
+        tmp_path / "manifest.json",
+        classes=classes,
+    )
+
+    assert report["selected_positive_images"] == 18
+    assert report["selected_negative_images"] == 2
+    assert report["minimum_images_per_class"] == 2
+    assert report["class_image_targets"] == {
+        class_name: 6 for class_name in classes
+    }
+    assert report["category_images"] == {
+        class_name: 6 for class_name in classes
+    }
+    assert report["category_instances"] == {
+        class_name: 6 for class_name in classes
+    }
+    assert report["max_instances_per_image"] == 1
+    assert not {1, 3, 5}.intersection(report["selected_image_ids"])
+
+
+def test_subset_balances_twenty_positive_images_when_no_negatives_exist(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "annotations.json"
+    classes = _write_dense_three_class_source(source)
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    next_annotation_id = max(
+        int(annotation["id"]) for annotation in payload["annotations"]
+    ) + 1
+    for image_id, category_id in ((25, 100), (26, 101)):
+        payload["annotations"].append(
+            {
+                "id": next_annotation_id,
+                "image_id": image_id,
+                "category_id": category_id,
+                "bbox": [10, 10, 40, 40],
+                "area": 1600,
+                "iscrowd": 0,
+                "segmentation": [[10, 10, 50, 10, 50, 50, 10, 50]],
+            }
+        )
+        next_annotation_id += 1
+    source.write_text(json.dumps(payload), encoding="utf-8")
+
+    report = create_overfit_subset(
+        source,
+        tmp_path / "subset.json",
+        tmp_path / "manifest.json",
+        classes=classes,
+    )
+
+    assert report["selected_positive_images"] == 20
+    assert report["selected_negative_images"] == 0
+    assert sorted(report["class_image_targets"].values()) == [6, 7, 7]
+    assert report["category_images"] == report["class_image_targets"]
+    assert report["max_instances_per_image"] == 1
+    assert not {1, 3, 5}.intersection(report["selected_image_ids"])
+
+
+def test_subset_rejects_single_image_class_support_when_two_are_feasible(
+    tmp_path: Path,
+) -> None:
+    classes = (
+        "Alligator Crack",
+        "Longitudinal Crack",
+        "Transverse Crack",
+    )
+    payload = _source_coco(image_count=26, classes=classes)
+    payload["annotations"] = [
+        annotation
+        for annotation in payload["annotations"]
+        if annotation["category_id"] != 100 or annotation["image_id"] == 1
+    ]
+    source = tmp_path / "annotations.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        ValueError,
+        match="Alligator Crack.*at least 2 images",
+    ):
+        create_overfit_subset(
+            source,
+            tmp_path / "subset.json",
+            tmp_path / "manifest.json",
+            classes=classes,
+        )
 
 
 def test_subset_selection_ignores_source_list_order(tmp_path: Path) -> None:
@@ -181,6 +312,20 @@ def test_subset_rejects_source_smaller_than_requested(tmp_path: Path) -> None:
             source,
             tmp_path / "subset.json",
             tmp_path / "manifest.json",
+        )
+
+
+def test_subset_rejects_more_classes_than_positive_slots(tmp_path: Path) -> None:
+    classes = tuple(f"Class {index}" for index in range(19))
+    source = tmp_path / "annotations.json"
+    _write_source(source, image_count=24, classes=classes)
+
+    with pytest.raises(ValueError, match="room for every configured class"):
+        create_overfit_subset(
+            source,
+            tmp_path / "subset.json",
+            tmp_path / "manifest.json",
+            classes=classes,
         )
 
 

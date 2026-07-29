@@ -98,7 +98,13 @@ def main(
         print(f"Run manifest: {report.get('run_manifest')}")
         if report.get("latest_checkpoint"):
             print(f"Latest checkpoint: {report['latest_checkpoint']}")
-        print(f"[OK] MiT-Mask2Former {args.mode} gate passed")
+        if args.mode == "overfit":
+            print("[OK] MiT-Mask2Former overfit run completed")
+            print(
+                "[INFO] Numerical mask AP50 gate requires separate verification"
+            )
+        else:
+            print(f"[OK] MiT-Mask2Former {args.mode} gate passed")
     return 0 if report.get("status") == "pass" else 2
 
 

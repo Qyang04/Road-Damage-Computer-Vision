@@ -17,6 +17,7 @@ MAX_OVERFIT_IMAGES = 50
 DEFAULT_OVERFIT_IMAGES = 20
 DEFAULT_OVERFIT_SEED = 42
 TARGET_NEGATIVE_IMAGES = 2
+SELECTION_POLICY = "class_balanced_low_density"
 
 
 def create_overfit_subset(
@@ -105,65 +106,52 @@ def create_overfit_subset(
         }
         for image_id, items in noncrowd_by_image.items()
     }
-    class_support: Counter[str] = Counter()
-    for items in noncrowd_by_image.values():
-        for annotation in items:
-            class_support[
-                category_names[_integer(annotation["category_id"], "category id")]
-            ] += 1
+    class_image_support = Counter(
+        class_name
+        for image_id in positive_ids
+        for class_name in image_classes[image_id]
+    )
+    if positive_target < len(class_names):
+        raise ValueError(
+            "positive overfit subset must have room for every configured class"
+        )
+    minimum_images_per_class = min(
+        2,
+        positive_target // len(class_names),
+    )
+    _validate_class_image_support(
+        class_names,
+        class_image_support,
+        minimum_images_per_class=minimum_images_per_class,
+    )
 
     selected: set[int] = set()
     reasons: dict[int, set[str]] = defaultdict(set)
     class_order = sorted(
         class_names,
-        key=lambda name: (class_support[name], class_names.index(name)),
+        key=lambda name: (class_image_support[name], class_names.index(name)),
     )
-    for class_name in class_order:
-        candidates = [
-            image_id
-            for image_id in positive_ids
-            if class_name in image_classes[image_id] and image_id not in selected
-        ]
-        if not candidates or len(selected) >= positive_target:
-            continue
-        chosen = min(
-            candidates,
-            key=lambda image_id: (
-                -len(image_classes[image_id]),
-                -int(_has_irregular_mask(noncrowd_by_image[image_id])),
-                _stable_rank(seed, image_id),
-                image_id,
-            ),
-        )
-        selected.add(chosen)
-        reasons[chosen].add(f"class:{class_name}")
-
-    _add_shape_representative(
+    class_image_targets = _balanced_class_image_targets(
+        positive_target,
+        class_order,
+        class_image_support,
+    )
+    selected_class_images = _select_balanced_positive_images(
         positive_ids,
         noncrowd_by_image,
+        image_classes,
         selected,
         reasons,
         positive_target,
         seed,
-        shape="irregular",
+        class_order=class_order,
+        class_image_targets=class_image_targets,
     )
-    _add_shape_representative(
-        positive_ids,
-        noncrowd_by_image,
-        selected,
-        reasons,
-        positive_target,
-        seed,
-        shape="exact_rectangle",
-    )
-    for image_id in sorted(
-        (item for item in positive_ids if item not in selected),
-        key=lambda item: (_stable_rank(seed, item), item),
+    if any(
+        selected_class_images[class_name] < class_image_targets[class_name]
+        for class_name in class_names
     ):
-        if len(selected) >= positive_target:
-            break
-        selected.add(image_id)
-        reasons[image_id].add("deterministic_fill")
+        raise RuntimeError("overfit selector could not satisfy class-image targets")
 
     chosen_negatives = sorted(
         negative_ids,
@@ -213,10 +201,20 @@ def create_overfit_subset(
     selected_positive_ids = [
         image_id for image_id in selected_ids if noncrowd_by_image[image_id]
     ]
+    selected_class_images = Counter(
+        class_name
+        for image_id in selected_positive_ids
+        for class_name in image_classes[image_id]
+    )
+    selected_instance_counts = {
+        str(image_id): len(noncrowd_by_image[image_id])
+        for image_id in selected_positive_ids
+    }
     report: dict[str, Any] = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "status": "pass",
         "engineering_only": True,
+        "selection_policy": SELECTION_POLICY,
         "source_annotations": str(source_path),
         "source_annotation_sha256": _sha256_file(source_path),
         "subset_annotations": str(output_path),
@@ -245,9 +243,28 @@ def create_overfit_subset(
             _has_irregular_mask(noncrowd_by_image[image_id])
             for image_id in positive_ids
         ),
+        "minimum_images_per_class": minimum_images_per_class,
+        "source_category_images": {
+            name: class_image_support[name] for name in class_names
+        },
+        "class_image_targets": {
+            name: class_image_targets[name] for name in class_names
+        },
+        "category_images": {
+            name: selected_class_images[name] for name in class_names
+        },
         "category_instances": {
             name: selected_class_counts[name] for name in class_names
         },
+        "max_instances_per_image": max(
+            selected_instance_counts.values(),
+            default=0,
+        ),
+        "selected_instance_counts_by_image": selected_instance_counts,
+        "class_balance_passed": all(
+            selected_class_images[name] >= class_image_targets[name]
+            for name in class_names
+        ),
         "selection_reasons_by_image": {
             str(image_id): sorted(reasons[image_id]) for image_id in selected_ids
         },
@@ -322,29 +339,156 @@ def _validated_class_names(classes: Sequence[str]) -> tuple[str, ...]:
     return class_names
 
 
-def _add_shape_representative(
+def _validate_class_image_support(
+    class_names: Sequence[str],
+    class_image_support: Mapping[str, int],
+    *,
+    minimum_images_per_class: int,
+) -> None:
+    for class_name in class_names:
+        observed = class_image_support.get(class_name, 0)
+        if observed < minimum_images_per_class:
+            raise ValueError(
+                f"{class_name} has {observed} source image(s); the controlled "
+                f"subset requires at least {minimum_images_per_class} images"
+            )
+
+
+def _balanced_class_image_targets(
+    positive_target: int,
+    class_order: Sequence[str],
+    class_image_support: Mapping[str, int],
+) -> Counter[str]:
+    targets: Counter[str] = Counter()
+    for _ in range(positive_target):
+        available = [
+            class_name
+            for class_name in class_order
+            if targets[class_name] < class_image_support[class_name]
+        ]
+        if not available:
+            raise ValueError(
+                "source class-image support cannot fill the positive subset"
+            )
+        chosen = min(
+            available,
+            key=lambda name: (targets[name], class_order.index(name)),
+        )
+        targets[chosen] += 1
+    return targets
+
+
+def _select_balanced_positive_images(
     positive_ids: Sequence[int],
     annotations_by_image: Mapping[int, Sequence[Mapping[str, Any]]],
+    image_classes: Mapping[int, set[str]],
     selected: set[int],
     reasons: dict[int, set[str]],
     positive_target: int,
     seed: int,
     *,
-    shape: str,
+    class_order: Sequence[str],
+    class_image_targets: Mapping[str, int],
+) -> Counter[str]:
+    selected_class_images: Counter[str] = Counter()
+    while len(selected) < positive_target:
+        unmet = [
+            class_name
+            for class_name in class_order
+            if selected_class_images[class_name]
+            < class_image_targets[class_name]
+        ]
+        if not unmet:
+            break
+        class_name = min(
+            unmet,
+            key=lambda name: (
+                selected_class_images[name] / class_image_targets[name],
+                class_order.index(name),
+            ),
+        )
+        candidates = [
+            image_id
+            for image_id in positive_ids
+            if image_id not in selected and class_name in image_classes[image_id]
+        ]
+        if not candidates:
+            break
+        chosen = min(
+            candidates,
+            key=lambda image_id: _density_rank(
+                image_id,
+                annotations_by_image,
+                image_classes,
+                seed,
+            ),
+        )
+        _record_selection(
+            chosen,
+            selected,
+            selected_class_images,
+            image_classes,
+            reasons,
+            reason=f"class_balance:{class_name}",
+        )
+    while len(selected) < positive_target:
+        candidates = [
+            image_id for image_id in positive_ids if image_id not in selected
+        ]
+        if not candidates:
+            break
+        chosen = min(
+            candidates,
+            key=lambda image_id: (
+                min(
+                    selected_class_images[name]
+                    / max(1, class_image_targets[name])
+                    for name in image_classes[image_id]
+                ),
+                len(annotations_by_image[image_id]),
+                _stable_rank(seed, image_id),
+                image_id,
+            ),
+        )
+        _record_selection(
+            chosen,
+            selected,
+            selected_class_images,
+            image_classes,
+            reasons,
+            reason="balanced_low_density_fill",
+        )
+    return selected_class_images
+
+
+def _density_rank(
+    image_id: int,
+    annotations_by_image: Mapping[int, Sequence[Mapping[str, Any]]],
+    image_classes: Mapping[int, set[str]],
+    seed: int,
+) -> tuple[int, int, int, str, int]:
+    annotations = annotations_by_image[image_id]
+    return (
+        len(annotations),
+        -int(_has_irregular_mask(annotations)),
+        -len(image_classes[image_id]),
+        _stable_rank(seed, image_id),
+        image_id,
+    )
+
+
+def _record_selection(
+    image_id: int,
+    selected: set[int],
+    selected_class_images: Counter[str],
+    image_classes: Mapping[int, set[str]],
+    reasons: dict[int, set[str]],
+    *,
+    reason: str,
 ) -> None:
-    if len(selected) >= positive_target:
-        return
-    predicate = _has_irregular_mask if shape == "irregular" else _has_exact_rectangle
-    candidates = [
-        image_id
-        for image_id in positive_ids
-        if image_id not in selected and predicate(annotations_by_image[image_id])
-    ]
-    if not candidates:
-        return
-    chosen = min(candidates, key=lambda item: (_stable_rank(seed, item), item))
-    selected.add(chosen)
-    reasons[chosen].add(f"shape:{shape}")
+    selected.add(image_id)
+    selected_class_images.update(image_classes[image_id])
+    reasons[image_id].add(reason)
 
 
 def _has_exact_rectangle(annotations: Sequence[Mapping[str, Any]]) -> bool:

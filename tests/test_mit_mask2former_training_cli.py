@@ -171,6 +171,48 @@ def test_training_cli_maps_real_mode_to_full_train_and_validation_splits(
     assert "[OK] MiT-Mask2Former real gate passed" in output
 
 
+def test_training_cli_reports_overfit_completion_without_claiming_metric_gate(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_config = tmp_path / "config.yaml"
+    project_config.write_text(
+        "classes:\n"
+        "  0: Alligator Crack\n"
+        "  1: Longitudinal Crack\n"
+        "  2: Transverse Crack\n",
+        encoding="utf-8",
+    )
+
+    def runner(*args: Any, **kwargs: Any) -> dict[str, object]:
+        return {
+            "status": "pass",
+            "mode": "overfit",
+            "runner_started": True,
+            "config_path": str(tmp_path / "resolved.py"),
+            "run_manifest": str(tmp_path / "manifest.json"),
+            "latest_checkpoint": str(tmp_path / "iter_1000.pth"),
+        }
+
+    assert (
+        main(
+            [
+                "--mode",
+                "overfit",
+                "--config",
+                str(project_config),
+            ],
+            runner=runner,
+        )
+        == 0
+    )
+
+    output = capsys.readouterr().out
+    assert "[OK] MiT-Mask2Former overfit run completed" in output
+    assert "Numerical mask AP50 gate requires separate verification" in output
+    assert "overfit gate passed" not in output
+
+
 def test_training_cli_rejects_resume_outside_overfit_mode(capsys) -> None:
     assert main(["--mode", "smoke", "--resume"], runner=lambda *a, **k: {}) == 2
     assert "--resume is only valid" in capsys.readouterr().err
