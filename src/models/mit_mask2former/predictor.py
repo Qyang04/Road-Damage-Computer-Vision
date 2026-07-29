@@ -155,12 +155,9 @@ def build_mit_b0_inference_config(
     _validate_pack_meta(pack.get("meta_keys"))
 
     resize["scale"] = (image_size, image_size)
-    pad = {
-        "type": "Pad",
-        "size": (image_size, image_size),
-        "pad_val": {"img": 0, "masks": 0, "seg": 255},
-    }
-    dataset["pipeline"] = [load, resize, pad, pack]
+    # Let DetDataPreprocessor pad to its divisor without changing img_shape.
+    # A pipeline Pad makes non-square masks rescale from the padded square.
+    dataset["pipeline"] = [load, resize, pack]
     dataset["metainfo"] = {"classes": tuple(class_names)}
     return config
 

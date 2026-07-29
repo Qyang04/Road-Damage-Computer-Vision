@@ -265,7 +265,6 @@ def test_build_inference_config_is_instance_only_and_frame_safe() -> None:
     assert [step["type"] for step in pipeline] == [
         "LoadImageFromFile",
         "Resize",
-        "Pad",
         "PackDetInputs",
     ]
     assert pipeline[1] == {
@@ -273,11 +272,7 @@ def test_build_inference_config_is_instance_only_and_frame_safe() -> None:
         "scale": (640, 640),
         "keep_ratio": True,
     }
-    assert pipeline[2] == {
-        "type": "Pad",
-        "size": (640, 640),
-        "pad_val": {"img": 0, "masks": 0, "seg": 255},
-    }
+    assert all(step["type"] != "Pad" for step in pipeline)
     assert config["test_dataloader"]["dataset"]["metainfo"] == {
         "classes": ROAD_DAMAGE_CLASSES
     }

@@ -294,13 +294,9 @@ def test_dataset_configs_are_deterministic_and_keep_masks_aligned(
             "poly2mask": True,
         },
         {"type": "Resize", "scale": (640, 640), "keep_ratio": True},
-        {
-            "type": "Pad",
-            "size": (640, 640),
-            "pad_val": {"img": 0, "masks": 0, "seg": 255},
-        },
         {"type": "PackDetInputs"},
     ]
+    assert all(step["type"] != "Pad" for step in transformed["pipeline"])
 
 
 def test_dataset_config_can_select_one_filtered_dataset_index(tmp_path: Path) -> None:
@@ -365,7 +361,7 @@ class FakeSample:
 
 class FakeDataset:
     def __init__(self, transformed: bool) -> None:
-        height, width = ((640, 640) if transformed else (8, 10))
+        height, width = ((512, 640) if transformed else (8, 10))
         self.metainfo = {"classes": ROAD_DAMAGE_CLASSES}
         self.batch = {
             "inputs": [torch.zeros((3, height, width), dtype=torch.uint8)],
@@ -427,11 +423,12 @@ def test_preview_gate_loads_same_real_sample_and_writes_gt_evidence(
     transformed_report = cast(dict[str, object], report["transformed"])
     assert dataset_report["selected_image_id"] == 42
     assert original_report["input_shape"] == [3, 8, 10]
-    assert transformed_report["input_shape"] == [3, 640, 640]
+    assert transformed_report["input_shape"] == [3, 512, 640]
+    assert transformed_report["image_shape"] == [512, 640]
     assert original_report["labels"] == [0]
     assert transformed_report["labels"] == [0]
     assert original_report["mask_areas"] == [80]
-    assert transformed_report["mask_areas"] == [409600]
+    assert transformed_report["mask_areas"] == [327680]
     assert registrations == [True]
     assert len(built_configs) == 2
     assert all(config["indices"] == [0] for config in built_configs)
