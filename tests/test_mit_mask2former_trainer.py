@@ -377,9 +377,9 @@ def test_build_overfit_config_locks_plain_fp32_training(tmp_path: Path) -> None:
         "LoadImageFromFile",
         "LoadAnnotations",
         "Resize",
-        "Pad",
         "PackDetInputs",
     ]
+    assert all(step["type"] != "Pad" for step in train_dataset["pipeline"])
     assert not any(
         step["type"].startswith("Random") for step in train_dataset["pipeline"]
     )

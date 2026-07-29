@@ -94,17 +94,15 @@ def build_dataset_config(
             "poly2mask": True,
         },
     )
+    # Fixed-size padding belongs to the model data preprocessor. A pipeline
+    # Pad would overwrite img_shape and make Mask2Former treat padded pixels as
+    # image content when it builds its transformer padding mask.
     transform_pipeline: tuple[dict[str, object], ...] = (
         (
             {
                 "type": "Resize",
                 "scale": (image_size, image_size),
                 "keep_ratio": True,
-            },
-            {
-                "type": "Pad",
-                "size": (image_size, image_size),
-                "pad_val": {"img": 0, "masks": 0, "seg": 255},
             },
         )
         if transformed

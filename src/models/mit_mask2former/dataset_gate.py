@@ -76,10 +76,7 @@ def run_dataset_preview(
         raise RuntimeError("transformation changed the ground-truth class labels")
     if original.summary["instances"] != transformed.summary["instances"]:
         raise RuntimeError("transformation changed the ground-truth instance count")
-    if transformed.summary["input_shape"] != [3, image_size, image_size]:
-        raise RuntimeError(
-            "transformed input does not match the configured square image size"
-        )
+    _validate_resized_sample(transformed.summary, image_size)
 
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
@@ -230,6 +227,35 @@ def _shape_list(value: Any, label: str) -> list[int]:
     if len(value) < 2:
         raise RuntimeError(f"data sample {label} must contain height and width")
     return [int(value[0]), int(value[1])]
+
+
+def _validate_resized_sample(
+    summary: Mapping[str, object],
+    image_size: int,
+) -> None:
+    """Require aspect-ratio resize while deferring padding to the model."""
+
+    input_shape = summary.get("input_shape")
+    image_shape = summary.get("image_shape")
+    if (
+        not isinstance(input_shape, Sequence)
+        or isinstance(input_shape, (str, bytes))
+        or len(input_shape) != 3
+    ):
+        raise RuntimeError("transformed input shape must be CHW")
+    resized_shape = [int(input_shape[1]), int(input_shape[2])]
+    if (
+        any(dimension <= 0 or dimension > image_size for dimension in resized_shape)
+        or max(resized_shape) != image_size
+    ):
+        raise RuntimeError(
+            "transformed input must preserve aspect ratio within the configured "
+            "image size"
+        )
+    if image_shape != resized_shape:
+        raise RuntimeError(
+            "transformed img_shape must describe unpadded image content"
+        )
 
 
 def _prepare_visualization_sample(
