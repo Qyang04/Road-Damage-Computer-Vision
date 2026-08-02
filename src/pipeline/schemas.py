@@ -7,7 +7,6 @@ import numpy as np
 
 @dataclass
 class DetectionResult:
-    """Per-frame model output consumed by geotagging, evaluation, and dashboard code."""
 
     bbox: tuple[float, float, float, float]
     class_id: int

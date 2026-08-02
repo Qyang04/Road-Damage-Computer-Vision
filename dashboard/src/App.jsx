@@ -1,28 +1,86 @@
 import { useState, useMemo } from "react";
-import { useDetections } from './utils/useDetections';
-import MapView from './components/MapView';
-import DamageTable from './components/DamageTable';
-import PriorityQueue from './components/PriorityQueue';
+import { getDetections } from './services/api';
+import { highestPriority } from './utils/priority';
+import { toDetection } from './utils/detectionMapper';
+import { useDetectionHistory } from './hooks/useDetectionHistory';
+import MapView from './components/map/MapView';
+import UploadedImagesPanel from './components/detections/UploadedImagesPanel';
+import PriorityQueue from './components/detections/PriorityQueue';
+import UploadPanel from './components/upload/UploadPanel';
+import DetectionModal from './components/detections/DetectionModal';
+import Topbar from './components/layout/Topbar';
+import SeverityFilterChips from './components/layout/SeverityFilterChips';
+import SeverityBreakdown from './components/layout/SeverityBreakdown';
+
+const TABS = [
+  { key: "detections", label: "Detections" },
+  { key: "priority", label: "Priority queue" },
+];
 
 export default function App() {
-  const { geojson, loading } = useDetections(null);
+  const [expandedJobIds, setExpandedJobIds] = useState(() => new Set());
   const [activeTab, setActiveTab]   = useState("detections");
   const [filter, setFilter]         = useState("ALL");
   const [selectedId, setSelectedId] = useState(null);
+  const [modalInitialId, setModalInitialId] = useState(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
-  const detections = useMemo(() => {
-    if (!geojson?.features) return [];
-    return geojson.features.map(f => ({
-      id:       f.properties.id,
-      cls:      f.properties.class_name,
-      sev:      f.properties.severity.label,
-      score:    f.properties.severity.score,
-      conf:     f.properties.confidence,
-      maskArea: f.properties.mask_area,
-      lat:      f.geometry.coordinates[1],
-      lon:      f.geometry.coordinates[0],
-    }));
-  }, [geojson]);
+  const { uploadedImages, historyLoaded, addUpload } = useDetectionHistory({
+    onLoaded: (restored) => {
+      const best = highestPriority(restored);
+      if (best) setSelectedId(best.id);
+    },
+  });
+
+  const selectDetection = (id) => {
+    setSelectedId(id);
+    setModalInitialId(id);
+    setModalOpen(id != null);
+  };
+
+  const handleUploadComplete = async (newJobId, filename) => {
+    setUploadOpen(false);
+    const geojson = await getDetections(newJobId);
+    addUpload(newJobId, filename, geojson);
+
+    const newDetections = (geojson?.features ?? []).map(f => toDetection(f, newJobId));
+    const newBest = highestPriority(newDetections);
+    if (newBest) selectDetection(newBest.id);
+  };
+
+  const toggleExpanded = (jobId) => {
+    setExpandedJobIds(prev => (prev.has(jobId) ? new Set() : new Set([jobId])));
+  };
+
+  const imagesWithDetections = useMemo(() => uploadedImages.map(img => ({
+    jobId: img.jobId,
+    filename: img.filename,
+    thumbnail: img.geojson?.preview_image ?? null,
+    detections: (img.geojson?.features ?? []).map(f => toDetection(f, img.jobId)),
+  })), [uploadedImages]);
+
+  const detections = useMemo(
+    () => imagesWithDetections.flatMap(img => img.detections),
+    [imagesWithDetections]
+  );
+
+  const selectedDetection = useMemo(
+    () => detections.find(d => d.id === selectedId) ?? null,
+    [detections, selectedId]
+  );
+
+  const modalImageSrc = useMemo(() => {
+    if (!selectedDetection) return null;
+    const owner = uploadedImages.find(img => img.jobId === selectedDetection.jobId);
+    return owner?.geojson?.preview_image ?? null;
+  }, [selectedDetection, uploadedImages]);
+
+  const modalDetections = useMemo(() => {
+    if (!selectedDetection) return [];
+    const sameImage = detections.filter(d => d.jobId === selectedDetection.jobId);
+    return sameImage.length ? sameImage : [selectedDetection];
+  }, [selectedDetection, detections]);
 
   const counts = useMemo(() => ({
     HIGH:   detections.filter(d => d.sev === "HIGH").length,
@@ -36,76 +94,33 @@ export default function App() {
     [detections, filter]
   );
 
-  const pct = (n) => counts.total ? ((n / counts.total) * 100).toFixed(0) : 0;
-
-  const FILTERS = [
-    { key: "ALL",    label: "All" },
-    { key: "HIGH",   label: "High" },
-    { key: "MEDIUM", label: "Medium" },
-    { key: "LOW",    label: "Low" },
-  ];
-
-  const chipClass = (key) => {
-    const base = "px-3 py-1 rounded-full text-xs font-medium border cursor-pointer select-none transition-all";
-    if (filter !== key) return `${base} border-gray-200 text-gray-500 hover:border-gray-300 bg-white`;
-    if (key === "HIGH")   return `${base} bg-red-50 text-red-700 border-red-200`;
-    if (key === "MEDIUM") return `${base} bg-amber-50 text-amber-700 border-amber-200`;
-    if (key === "LOW")    return `${base} bg-green-50 text-green-700 border-green-200`;
-    return `${base} bg-blue-50 text-blue-700 border-blue-200`;
-  };
-
-  if (loading) return (
-    <div className="flex items-center justify-center h-screen bg-gray-50">
-      <div className="text-center">
-        <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-        <p className="text-sm text-gray-500">Loading detections…</p>
-      </div>
-    </div>
-  );
+  const filteredImages = useMemo(() => {
+    return imagesWithDetections
+      .map(img => ({
+        ...img,
+        detections: filter === "ALL" ? img.detections : img.detections.filter(d => d.sev === filter),
+      }))
+      .filter(img => img.detections.length > 0);
+  }, [imagesWithDetections, filter]);
 
   return (
     <div className="flex flex-col h-screen bg-gray-50 font-sans">
-
-      {/* ── TOPBAR ── */}
-      <header className="flex items-center justify-between px-5 bg-white border-b border-gray-200 shadow-sm z-10 shrink-0" style={{ height: "52px" }}>
-        <div className="flex items-center gap-3">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <circle cx="10" cy="9" r="7" fill="#2563eb" fillOpacity=".12"/>
-            <circle cx="10" cy="9" r="4" fill="#2563eb" fillOpacity=".2"/>
-            <circle cx="10" cy="9" r="2" fill="#2563eb"/>
-          </svg>
-          <span className="text-[15px] font-semibold text-gray-900 tracking-tight">Road damage dashboard</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {[
-            { dot: "bg-red-500",   label: "high",   count: counts.HIGH },
-            { dot: "bg-amber-400", label: "medium", count: counts.MEDIUM },
-            { dot: "bg-green-500", label: "low",    count: counts.LOW },
-          ].map(({ dot, label, count }) => (
-            <div key={label} className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-50 border border-gray-200 text-xs text-gray-500">
-              <span className={`w-2 h-2 rounded-full ${dot}`}></span>
-              <strong className="font-semibold text-gray-800">{count}</strong>&nbsp;{label}
-            </div>
-          ))}
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-50 border border-gray-200 text-xs text-gray-500">
-            <strong className="font-semibold text-gray-800">{counts.total}</strong>&nbsp;detections
-          </div>
-        </div>
-      </header>
+      <Topbar counts={counts} onUploadClick={() => setUploadOpen(true)} />
 
       {/* ── BODY ── */}
       <div className="flex flex-1 overflow-hidden">
 
         {/* MAP */}
-        <div className="relative flex-1">
-          <MapView
-            detections={filtered}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-          />
-          <div className="absolute bottom-3 left-3 z-[800] bg-white/90 backdrop-blur-sm border border-gray-200 rounded-lg px-3 py-2 text-[10px] text-gray-400 max-w-xs leading-relaxed">
-            Severity scores are an image-based proxy, not a certified engineering rating.
-            All rankings require human review before maintenance resources are assigned.
+        <div className="relative flex-1 flex flex-col">
+          <div className="relative flex-1 min-h-0">
+            <MapView
+              detections={filtered}
+              selectedId={selectedId}
+              onSelect={selectDetection}
+            />
+          </div>
+          <div className="shrink-0 z-[800] bg-gray-700 text-gray-200 text-[12px] text-center px-4 py-2.5">
+            Road damage detections are generated using AI-based computer vision and are intended for informational purposes only. Severity scores are image-based estimates and should be verified through on-site inspection before maintenance decisions are made.
           </div>
         </div>
 
@@ -114,10 +129,7 @@ export default function App() {
 
           {/* Tabs */}
           <div className="flex border-b border-gray-200 shrink-0">
-            {[
-              { key: "detections", label: "Detections" },
-              { key: "priority",   label: "Priority queue" },
-            ].map(t => (
+            {TABS.map(t => (
               <button
                 key={t.key}
                 onClick={() => setActiveTab(t.key)}
@@ -134,52 +146,55 @@ export default function App() {
 
           {/* Filter chips — detections tab only */}
           {activeTab === "detections" && (
-            <div className="flex gap-1.5 px-3 py-2.5 bg-gray-50 border-b border-gray-200 flex-wrap shrink-0">
-              {FILTERS.map(f => (
-                <span key={f.key} className={chipClass(f.key)} onClick={() => setFilter(f.key)}>
-                  {f.label}
-                </span>
-              ))}
-            </div>
+            <SeverityFilterChips filter={filter} onChange={setFilter} />
           )}
 
           {/* List body */}
           <div className="flex-1 overflow-y-auto">
             {activeTab === "detections" ? (
-              <DamageTable
-                detections={filtered}
+              <UploadedImagesPanel
+                images={filteredImages}
                 selectedId={selectedId}
-                onSelect={setSelectedId}
+                onSelect={selectDetection}
+                expandedJobIds={expandedJobIds}
+                onToggleExpand={toggleExpanded}
+                emptyMessage={
+                  !historyLoaded
+                    ? "Loading detection history…"
+                    : uploadedImages.length
+                    ? undefined
+                    : "Upload a road image to see detection results here."
+                }
               />
             ) : (
               <PriorityQueue
                 detections={filtered}
                 selectedId={selectedId}
-                onSelect={setSelectedId}
+                onSelect={selectDetection}
               />
             )}
           </div>
 
-          {/* Severity breakdown */}
-          <div className="px-4 py-3 border-t border-gray-200 bg-gray-50 shrink-0">
-            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Severity breakdown</p>
-            {[
-              { key:"HIGH",   label:"High",   bar:"bg-red-500",   txt:"text-red-600",   n: counts.HIGH },
-              { key:"MEDIUM", label:"Medium", bar:"bg-amber-400", txt:"text-amber-600", n: counts.MEDIUM },
-              { key:"LOW",    label:"Low",    bar:"bg-green-500", txt:"text-green-600", n: counts.LOW },
-            ].map(({ key, label, bar, txt, n }) => (
-              <div key={key} className="flex items-center gap-2 mb-1.5 last:mb-0 text-xs">
-                <span className={`w-12 font-medium ${txt}`}>{label}</span>
-                <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                  <div className={`h-full rounded-full ${bar} transition-all duration-500`} style={{ width: `${pct(n)}%` }}></div>
-                </div>
-                <span className="w-8 text-right text-gray-500 font-medium">{pct(n)}%</span>
-              </div>
-            ))}
-          </div>
-
+          <SeverityBreakdown counts={counts} />
         </aside>
       </div>
+
+      {uploadOpen && (
+        <UploadPanel
+          onClose={() => setUploadOpen(false)}
+          onComplete={handleUploadComplete}
+        />
+      )}
+
+      {modalOpen && selectedDetection && (
+        <DetectionModal
+          detections={modalDetections}
+          imageSrc={modalImageSrc}
+          initialActiveId={modalInitialId}
+          onSelect={selectDetection}
+          onClose={() => { setModalOpen(false); setSelectedId(null); setModalInitialId(null); }}
+        />
+      )}
     </div>
   );
 }

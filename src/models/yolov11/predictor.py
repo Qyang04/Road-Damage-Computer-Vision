@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 
 from src.pipeline.schemas import DetectionResult
@@ -25,7 +26,7 @@ class YOLOv11Predictor:
         self.model = yolo_class(str(weights_path))
         self.conf = config["yolov11"]["conf_threshold"]
         self.iou = config["yolov11"]["iou_threshold"]
-        self.class_names = _class_names(config)
+        self.class_names = _resolve_class_names(self.model, config)
 
     def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
         """Return DetectionResult objects for one BGR frame."""
@@ -54,6 +55,16 @@ class YOLOv11Predictor:
         ):
             x1, y1, x2, y2 = box
             mask_binary = (mask > 0.5).astype(np.uint8)
+            # Ultralytics returns masks at its own internal (letterboxed)
+            # processing resolution, not the original frame's — resize here
+            # so mask/mask_area always share bbox's coordinate space (the
+            # original frame), which severity scoring and any overlay
+            # rendering both depend on.
+            frame_h, frame_w = frame_bgr.shape[:2]
+            if mask_binary.shape != (frame_h, frame_w):
+                mask_binary = cv2.resize(
+                    mask_binary, (frame_w, frame_h), interpolation=cv2.INTER_NEAREST
+                )
             detections.append(
                 DetectionResult(
                     bbox=(float(x1), float(y1), float(x2), float(y2)),
@@ -67,6 +78,22 @@ class YOLOv11Predictor:
             )
 
         return detections
+
+
+def _resolve_class_names(model: Any, config: dict[str, Any]) -> list[str]:
+    """Prefer the class names the loaded checkpoint was actually trained
+    with (exposed by Ultralytics as `model.names`) over config.yaml's
+    taxonomy, so a checkpoint trained on a different class set is never
+    mislabeled. Falls back to config.yaml when the model exposes nothing
+    (e.g. a test double standing in for YOLO).
+    """
+
+    model_names = getattr(model, "names", None)
+    if isinstance(model_names, dict) and model_names:
+        return [model_names[key] for key in sorted(model_names, key=int)]
+    if isinstance(model_names, (list, tuple)) and model_names:
+        return list(model_names)
+    return _class_names(config)
 
 
 def _class_names(config: dict[str, Any]) -> list[str]:

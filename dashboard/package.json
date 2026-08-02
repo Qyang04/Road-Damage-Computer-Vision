@@ -7,13 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postinstall": "node -e \"require('fs').copyFileSync('node_modules/mapbox-gl/dist/mapbox-gl-csp-worker.js','public/mapbox-gl-csp-worker.js')\""
   },
   "dependencies": {
-    "leaflet": "^1.9.4",
+    "mapbox-gl": "^3.27.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "react-leaflet": "^5.0.0"
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.2",

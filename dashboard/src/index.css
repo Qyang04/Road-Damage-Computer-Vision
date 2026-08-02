@@ -1,1 +1,70 @@
 @import "tailwindcss";
+
+.mapboxgl-ctrl-attrib a {
+  color: #ea580c;
+}
+
+.road-damage-map .mapboxgl-ctrl-bottom-right .mapboxgl-ctrl {
+  margin-right: 18px;
+  margin-bottom: 18px;
+}
+
+/* GeolocateControl sizes this circle inline from the browser's raw GPS
+   accuracy (in meters) — on desktop/Wi-Fi-based positioning that can be
+   hundreds of meters, ballooning it across most of the map. max-width/
+   max-height clamp the rendered size (inline width/height still "fit"
+   inside it) without touching color, animation, or the dot itself. */
+.mapboxgl-user-location-accuracy-circle {
+  max-width: 56px;
+  max-height: 56px;
+}
+
+/* Road damage pin marker. Nested wrappers so the hover-scale and breathing
+   transforms don't collide with the transform mapbox-gl sets directly on
+   the element passed to `new mapboxgl.Marker({ element })` for positioning.
+   Every wrapper div is explicitly transparent/borderless/unsized (shrink to
+   the SVG's own box) — defensive, so no ancestor/global stylesheet can ever
+   make one of these render as a visible box behind the pin. The SVG is the
+   only element meant to be visible. */
+.rd-pin,
+.rd-pin-hover,
+.rd-pin-breathe {
+  width: fit-content;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.rd-pin {
+  cursor: pointer;
+}
+.rd-pin-hover {
+  transform-origin: 50% 100%;
+  transition: transform 150ms ease;
+}
+.rd-pin-hover:hover {
+  transform: scale(1.12);
+}
+.rd-pin-breathe {
+  position: relative;
+  transform-origin: 50% 100%;
+  animation: rd-pin-breathe 1.3s ease-in-out infinite;
+}
+/* Selected pins keep breathing (stay "visually alive") rather than freezing
+   — just a touch slower, so the idle animation doesn't compete for
+   attention with the now-open popup. */
+.rd-pin.selected .rd-pin-breathe {
+  animation-duration: 2s;
+}
+@keyframes rd-pin-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.12); }
+}
+.rd-pin-svg {
+  display: block;
+  position: relative;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .25));
+  transition: filter 150ms ease;
+}
+.rd-pin-hover:hover .rd-pin-svg {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .3));
+}

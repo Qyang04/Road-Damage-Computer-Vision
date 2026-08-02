@@ -86,8 +86,13 @@ maskrcnn:
 
 geotagging:
   cluster_radius_m: 10
-  severity_low_threshold: 0.33
-  severity_high_threshold: 0.66
+  # Empirically calibrated against 35 real detections across 18 uploaded
+  # photos (see scripts/calibrate_severity.py and
+  # outputs/reports/severity_calibration.csv) — replaces defaults sized for
+  # 640x640 model-input frames, which left almost every real upload as LOW.
+  severity_scale_factor: 27
+  severity_low_threshold: 0.20
+  severity_high_threshold: 0.35
 
 evaluation:
   mask_iou_match_threshold: 0.50
