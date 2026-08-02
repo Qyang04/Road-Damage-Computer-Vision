@@ -74,11 +74,14 @@ bash scripts/check_code.sh --track-b
 
 ## Track B YOLOv11 Workflow
 
-The detailed plan lives in `TRACK_B_LUI_yolov11.md`. Current Track B tooling is
-implemented, but the real 50-epoch run still depends on the CP1 dataset being
-available on HPC.
+The detailed implementation notes live in `TRACK_B_LUI_yolov11.md`. The final
+production taxonomy is `Cracks` and `Potholes`. The completed 50-epoch YOLOv11
+run and the comparison Mask R-CNN run both use
+`pothole_mix_two_class_unbalanced_de104_deleaked_v2`; their checkpoints and
+evaluation evidence are stored outside Git in the project Drive.
 
-After Track A dataset preparation finishes:
+The commands below remain available when the published dataset is restored
+under the `paths.data_splits` directory declared in `config.yaml`:
 
 ```bash
 python scripts/track_b_status.py
@@ -91,8 +94,9 @@ python -m src.models.yolov11.spot_check --max-images 10
 
 ## Current Status
 
-Day 0 fixtures and the A-D track scaffolding are present. Track A reports CP1
-completion on HPC; this local checkout does not include the real dataset files.
-Track B has stub/real conversion, training, predictor, status, and validation
-tooling in place, but still needs the real HPC dataset and real YOLO training
-artifacts before CP2 handoff.
+YOLOv11-seg and Mask R-CNN training, validation, test evaluation, and
+qualitative galleries are complete for the final two-class dataset. YOLOv11-seg
+is the selected dashboard model. Before starting the API, restore its published
+`best.pt` and set `ROAD_DAMAGE_WEIGHTS` to that exact file; model loading rejects
+any checkpoint whose SHA-256, class IDs, class names, or class order differ from
+the published production identity in `config.yaml`.

@@ -58,10 +58,7 @@ def test_stub_mode_prepares_stub_dataset_and_calls_train_stub(tmp_path: Path) ->
     assert result == "stub-result"
     assert calls["prepare"]["stub_dir"] == "data/stub"
     assert calls["prepare"]["output_dir"] == str(dataset_yaml.parent)
-    assert calls["prepare"]["class_names"] == [
-        "Pothole", "Manhole", "Alligator Crack", "Patch",
-        "Longitudinal Crack", "Transverse Crack",
-    ]
+    assert calls["prepare"]["class_names"] == ["Cracks", "Potholes"]
     assert calls["train_stub"]["dataset_yaml_path"] == str(dataset_yaml)
     assert calls["train_stub"]["device_override"] == "cpu"
 
@@ -99,11 +96,10 @@ def test_real_mode_prepares_split_dataset_before_training(tmp_path: Path) -> Non
     )
 
     assert result == "real-result"
-    assert calls["prepare_split"]["splits_dir"] == "data/splits"
-    assert calls["prepare_split"]["class_names"] == [
-        "Pothole", "Manhole", "Alligator Crack", "Patch",
-        "Longitudinal Crack", "Transverse Crack",
-    ]
+    assert calls["prepare_split"]["splits_dir"] == (
+        "data/pothole_mix_two_class_unbalanced_de104_deleaked_v2"
+    )
+    assert calls["prepare_split"]["class_names"] == ["Cracks", "Potholes"]
     assert calls["prepare_split"]["output_path"] == str(dataset_yaml)
     assert calls["train"]["dataset_yaml_path"] == str(dataset_yaml)
     assert calls["train"]["device_override"] == "0"

@@ -56,6 +56,18 @@ class FakeYOLOWithoutMasks(FakeYOLO):
         return [FakeResult(with_masks=False)]
 
 
+class FakeYOLOWithTwoClassNames(FakeYOLO):
+    def __init__(self, weights_path: str) -> None:
+        super().__init__(weights_path)
+        self.names = {0: "Cracks", 1: "Potholes"}
+
+
+class FakeYOLOWithShiftedClassIds(FakeYOLO):
+    def __init__(self, weights_path: str) -> None:
+        super().__init__(weights_path)
+        self.names = {1: "Cracks", 2: "Potholes"}
+
+
 def _config() -> dict:
     return {
         "classes": {
@@ -73,6 +85,17 @@ def _config() -> dict:
         "yolov11": {
             "conf_threshold": 0.25,
             "iou_threshold": 0.5,
+        },
+    }
+
+
+def _two_class_config() -> dict:
+    config = _config()
+    return {
+        **config,
+        "classes": {
+            0: "Cracks",
+            1: "Potholes",
         },
     }
 
@@ -117,3 +140,34 @@ def test_predict_frame_rejects_mask_not_restored_to_original_shape() -> None:
 
     with pytest.raises(RuntimeError, match="original frame shape"):
         predictor.predict_frame(frame)
+
+
+def test_predictor_accepts_checkpoint_names_matching_config() -> None:
+    predictor = YOLOv11Predictor(
+        "weights.pt",
+        _two_class_config(),
+        yolo_cls=FakeYOLOWithTwoClassNames,
+    )
+
+    assert predictor.class_names == ["Cracks", "Potholes"]
+
+
+def test_predictor_rejects_checkpoint_names_not_matching_config() -> None:
+    config = _two_class_config()
+    config["classes"] = {0: "Potholes", 1: "Cracks"}
+
+    with pytest.raises(ValueError, match="checkpoint class names do not match"):
+        YOLOv11Predictor(
+            "weights.pt",
+            config,
+            yolo_cls=FakeYOLOWithTwoClassNames,
+        )
+
+
+def test_predictor_rejects_non_contiguous_checkpoint_class_ids() -> None:
+    with pytest.raises(ValueError, match="class IDs"):
+        YOLOv11Predictor(
+            "weights.pt",
+            _two_class_config(),
+            yolo_cls=FakeYOLOWithShiftedClassIds,
+        )

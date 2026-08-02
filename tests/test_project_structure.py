@@ -8,6 +8,9 @@ import yaml
 from src.pipeline.schemas import DetectionResult
 
 ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION_YOLO_SHA256 = (
+    "d2931823522e8c30460376c02e443a5ffaf3292834ccc7d242177757a0ca2b90"
+)
 REQUIRED_GPS_COLUMNS = {
     "timestamp_ms",
     "latitude",
@@ -26,6 +29,21 @@ def test_required_top_level_files_exist() -> None:
     }
 
     assert all((ROOT / path).is_file() for path in required)
+
+
+def test_image_dependencies_use_the_compatible_production_versions() -> None:
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+
+    assert "Pillow==12.3.0" in requirements
+    assert "pillow-heif==1.5.0" in requirements
+    assert "Pillow==10.4.0" not in requirements
+
+
+def test_api_dependencies_use_security_patched_versions() -> None:
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+
+    assert "python-multipart==0.0.31" in requirements
+    assert "python-dotenv==1.2.2" in requirements
 
 def test_day_zero_contract_files_exist() -> None:
     required = {
@@ -61,19 +79,21 @@ def test_config_has_day_zero_stub_and_evaluation_keys() -> None:
     assert config["maskrcnn"]["phase1_epochs"] == 5
     assert config["maskrcnn"]["phase2_epochs"] == 20
 
-def test_unified_class_mapping_has_six_classes() -> None:
-    # Post-pivot: Kaggle (Pothole, Manhole; Crack dropped), RDD Dataset 11
-    # (Pothole, Alligator Crack, Patch), and Pothole-Mix (Pothole, Alligator
-    # Crack, Longitudinal Crack, Transverse Crack) merged onto one fixed
-    # taxonomy.
+def test_production_class_mapping_has_two_classes() -> None:
+    # The published production checkpoints use this exact class order.
     with (ROOT / "config.yaml").open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
 
-    assert len(config["classes"]) == 6
-    assert set(config["classes"].values()) == {
-        "Pothole", "Manhole", "Alligator Crack", "Patch",
-        "Longitudinal Crack", "Transverse Crack",
-    }
+    assert config["classes"] == {0: "Cracks", 1: "Potholes"}
+    assert config["dataset"]["source_name_pothole_mix"] == (
+        "pothole_mix_two_class_unbalanced_de104_deleaked_v2"
+    )
+    assert config["dataset"]["archive_sha256"] == (
+        "de104a235c3c84e97fbd189d8014054cab33853b7bb882301a11469176c57947"
+    )
+    assert config["yolov11"]["production_weights_sha256"] == (
+        PRODUCTION_YOLO_SHA256
+    )
 
 def test_detection_result_contract_shape() -> None:
     mask = np.zeros((640, 640), dtype=np.uint8)

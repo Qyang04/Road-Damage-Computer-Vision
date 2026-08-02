@@ -6,18 +6,16 @@ def compute_severity(
     mask_area_px: int,
     confidence: float,
     frame_shape: tuple,
-    low_threshold: float = 0.33,
-    high_threshold: float = 0.66,
+    *,
+    scale_factor: float,
+    low_threshold: float,
+    high_threshold: float,
 ) -> dict:
-    """
-    Si = clip(5 x Ai x ci, 0, 1)
-    where Ai = |Mi| / (H x W)
-    Report Section III-F-1.
-    """
+
     h, w = frame_shape
     max_area = h * w
     raw = (mask_area_px / max_area) * confidence
-    score = float(np.clip(raw * 5, 0, 1))
+    score = float(np.clip(raw * scale_factor, 0, 1))
 
     if score < low_threshold:
         label, colour = "LOW", "#2ecc71"

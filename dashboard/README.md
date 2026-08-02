@@ -2,6 +2,16 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
+## Setup
+
+The map runs on Mapbox GL JS and needs an access token to load anything.
+
+1. Get a token from the [Mapbox account dashboard](https://account.mapbox.com/access-tokens/). In production, scope its URL restrictions to the domain(s) that will actually serve this app.
+2. Copy `.env.example` to `.env` and set `VITE_MAPBOX_TOKEN`.
+3. `npm install && npm run dev`.
+
+`.env` is gitignored — never commit a real token. Deployment/CI needs `VITE_MAPBOX_TOKEN` injected as an environment variable at build time.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)

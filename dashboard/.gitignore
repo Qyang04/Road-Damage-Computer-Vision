@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Contains VITE_MAPBOX_TOKEN — never commit real tokens. .env.example stays tracked.
+.env
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

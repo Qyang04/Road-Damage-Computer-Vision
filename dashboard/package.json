@@ -6,14 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "lint": "oxlint src",
+    "preview": "vite preview",
+    "postinstall": "node -e \"require('fs').copyFileSync('node_modules/mapbox-gl/dist/mapbox-gl-csp-worker.js','public/mapbox-gl-csp-worker.js')\""
   },
   "dependencies": {
-    "leaflet": "^1.9.4",
+    "mapbox-gl": "^3.27.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "react-leaflet": "^5.0.0"
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.2",
@@ -22,7 +22,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "autoprefixer": "^10.5.2",
     "oxlint": "^1.71.0",
-    "postcss": "^8.5.16",
+    "postcss": "^8.5.25",
     "tailwindcss": "^4.3.2",
     "vite": "^8.1.1"
   }

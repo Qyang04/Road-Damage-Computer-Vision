@@ -26,7 +26,7 @@ class YOLOv11Predictor:
         self.conf = config["yolov11"]["conf_threshold"]
         self.iou = config["yolov11"]["iou_threshold"]
         self.device = config["yolov11"].get("device", 0)
-        self.class_names = _class_names(config)
+        self.class_names = _resolve_class_names(self.model, config)
 
     def predict_frame(self, frame_bgr: np.ndarray) -> list[DetectionResult]:
         """Return DetectionResult objects for one BGR frame."""
@@ -75,6 +75,48 @@ class YOLOv11Predictor:
             )
 
         return detections
+
+
+def _resolve_class_names(model: Any, config: dict[str, Any]) -> list[str]:
+    """Validate the checkpoint taxonomy against the configured class order."""
+
+    configured_names = _class_names(config)
+    model_names = getattr(model, "names", None)
+    if isinstance(model_names, dict) and model_names:
+        normalized_names: dict[int, str] = {}
+        for raw_class_id, name in model_names.items():
+            try:
+                class_id = int(raw_class_id)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "YOLO checkpoint class IDs must be integers; "
+                    f"observed {raw_class_id!r}"
+                ) from exc
+            if class_id in normalized_names:
+                raise ValueError(
+                    "YOLO checkpoint class IDs must be unique after normalization"
+                )
+            normalized_names[class_id] = str(name)
+
+        expected_ids = list(range(len(configured_names)))
+        observed_ids = sorted(normalized_names)
+        if observed_ids != expected_ids:
+            raise ValueError(
+                "YOLO checkpoint class IDs must be contiguous and zero-based; "
+                f"expected {expected_ids}, observed {observed_ids}"
+            )
+        checkpoint_names = [normalized_names[class_id] for class_id in expected_ids]
+    elif isinstance(model_names, (list, tuple)) and model_names:
+        checkpoint_names = [str(name) for name in model_names]
+    else:
+        return configured_names
+
+    if checkpoint_names != configured_names:
+        raise ValueError(
+            "YOLO checkpoint class names do not match project config; "
+            f"checkpoint={checkpoint_names}, configured={configured_names}"
+        )
+    return configured_names
 
 
 def _class_names(config: dict[str, Any]) -> list[str]:

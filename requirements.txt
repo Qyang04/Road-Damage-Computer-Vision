@@ -13,7 +13,8 @@ mmdet==3.3.0
 
 # CV and data
 opencv-python==4.10.0.84
-Pillow==10.4.0
+Pillow==12.3.0
+pillow-heif==1.5.0
 albumentations==1.4.10
 pycocotools==2.0.8
 imagehash==4.3.1
@@ -30,7 +31,7 @@ scipy==1.13.1
 # API
 fastapi==0.111.0
 uvicorn[standard]==0.30.1
-python-multipart==0.0.9
+python-multipart==0.0.31
 pydantic==2.7.4
 
 # Evaluation and visualisation
@@ -41,4 +42,4 @@ scikit-learn==1.5.0
 # Utilities
 pyyaml==6.0.1
 tqdm==4.66.4
-python-dotenv==1.0.1
+python-dotenv==1.2.2

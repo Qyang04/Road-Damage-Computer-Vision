@@ -3,7 +3,7 @@ paths:
   data_kaggle_prepared: data/prepared/kaggle
   data_pothole_mix_prepared: data/prepared/pothole_mix
   data_merged: data/merged
-  data_splits: data/splits
+  data_splits: data/pothole_mix_two_class_unbalanced_de104_deleaked_v2
   data_stub: data/stub
   dashcam_videos: data/dashcam/videos
   gps_logs: data/dashcam/gps_logs
@@ -11,43 +11,23 @@ paths:
   outputs: outputs
 
 dataset:
-  # Two manually-downloaded sources, merged by src/data/merge_sources.py
-  # onto one fixed 4-class taxonomy (see `classes` below). Both are
-  # placed on Google Drive — see COLAB_SETUP_GUIDE.md.
-  #
-  # 1. Kaggle "Road Damage" dataset (Rome + Sacrofano), 2,009 images,
-  #    COCO format. Crack (source class 1) is dropped entirely by
-  #    src/data/kaggle_prepare.py before merging; Pothole/Manhole survive.
+  # Legacy source metadata remains available to the historical audit scripts.
   source_name_kaggle: kaggle_road_damage_rome_sacrofano
   expected_raw_images_kaggle: 2009
-  # 2. RDD Dataset 11 (Roboflow, workspace "YOLO"), version v2
-  #    ("Trainvaltest", no baked-in augmentation), 616 images, COCO
-  #    Segmentation export. All 3 classes (Pothole, Alligator Crack,
-  #    Patch) are kept — no class dropped from this source.
   source_name_rdd: rdd_dataset_11_v2
   expected_raw_images_rdd: 616
-  # 3. Pothole-Mix (CNR, 6 sub-datasets combined), manually sorted by
-  #    class into per-class folders on Drive (Aligator crack,
-  #    Longitudinal crack, Transverse crack, Potholes), each with its
-  #    own Images/ + Masks/ subfolders (pixel-level semantic masks, not
-  #    COCO). src/data/pothole_mix_prepare.py converts each class's
-  #    masks into COCO polygons (one contour per foreground blob) before
-  #    merge_sources.py picks it up as a third source. Adds two new
-  #    classes not present in Kaggle/RDD: Longitudinal Crack and
-  #    Transverse Crack.
-  source_name_pothole_mix: pothole_mix_manually_classified
+  # Active production dataset used by the published two-class checkpoints.
+  source_name_pothole_mix: pothole_mix_two_class_unbalanced_de104_deleaked_v2
   train_ratio: 0.70
   val_ratio: 0.15
   test_ratio: 0.15
   random_seed: 42
+  archive_sha256: de104a235c3c84e97fbd189d8014054cab33853b7bb882301a11469176c57947
+  split_policy: exact-image SHA-256 grouping and label-combination stratified 70/15/15, seed 42
 
 classes:
-  0: Pothole
-  1: Manhole
-  2: Alligator Crack
-  3: Patch
-  4: Longitudinal Crack
-  5: Transverse Crack
+  0: Cracks
+  1: Potholes
 
 preprocessing:
   input_size: 640
@@ -66,6 +46,8 @@ augmentation:
 
 yolov11:
   model_variant: yolo11m-seg
+  # Exact published checkpoint selected by the final model comparison.
+  production_weights_sha256: d2931823522e8c30460376c02e443a5ffaf3292834ccc7d242177757a0ca2b90
   pretrained: true
   epochs: 50
   batch_size: 16
@@ -133,8 +115,13 @@ mit_mask2former:
 
 geotagging:
   cluster_radius_m: 10
-  severity_low_threshold: 0.33
-  severity_high_threshold: 0.66
+  # Empirically calibrated against 35 real detections across 18 uploaded
+  # photos (see scripts/calibrate_severity.py and
+  # outputs/reports/severity_calibration.csv) — replaces defaults sized for
+  # 640x640 model-input frames, which left almost every real upload as LOW.
+  severity_scale_factor: 27
+  severity_low_threshold: 0.20
+  severity_high_threshold: 0.35
 
 evaluation:
   mask_iou_match_threshold: 0.50
